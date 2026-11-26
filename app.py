@@ -2,6 +2,7 @@
 Control de Combustible — H. Ayuntamiento de Campeche
 Refactor: seguridad, persistencia robusta, cache por fecha, confirmaciones,
 validación de importe, shared render lunes/jueves, UI Premium (Azul Pavo).
+Tiempo Real: Sincronización de widgets con el Dashboard.
 """
 import streamlit as st
 import pandas as pd
@@ -46,17 +47,14 @@ st.set_page_config(page_title="Control de Combustible", layout="wide", page_icon
 # ==========================================================
 st.markdown("""
 <style>
-    /* 1. Importar tipografía Premium */
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
-    /* 2. Aplicar fuente y fondo base */
     html, body, [class*="css"], .stApp {
         font-family: 'Plus Jakarta Sans', sans-serif !important;
         background-color: #F8FAFC !important;
         color: #1E293B !important;
     }
 
-    /* 3. Títulos con peso y color elegante */
     h1, h2, h3, h4, h5, h6 {
         font-family: 'Plus Jakarta Sans', sans-serif !important;
         font-weight: 800 !important;
@@ -64,13 +62,11 @@ st.markdown("""
         letter-spacing: -0.5px !important;
     }
     
-    /* Subtítulos y textos secundarios */
     p, span, label, .stMarkdown {
         font-weight: 500 !important;
         color: #475569 !important;
     }
 
-    /* 4. Tarjetas y Contenedores (Soft UI) */
     div[data-testid="stVerticalBlock"] > div[style*="border: 1px solid"] {
         background: #FFFFFF !important;
         border: 1px solid #E2E8F0 !important;
@@ -81,12 +77,10 @@ st.markdown("""
         transition: transform 0.2s ease, box-shadow 0.2s ease;
     }
     
-    /* Efecto hover en tarjetas */
     div[data-testid="stVerticalBlock"] > div[style*="border: 1px solid"]:hover {
         box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -4px rgba(0, 0, 0, 0.025) !important;
     }
 
-    /* 5. Botones Premium (Azul Pavo / Teal) */
     .stButton > button, div.stFormSubmitButton > button {
         background: linear-gradient(135deg, #06B6D4 0%, #0891B2 100%) !important;
         color: #FFFFFF !important;
@@ -106,7 +100,6 @@ st.markdown("""
         transform: translateY(-2px) !important;
     }
 
-    /* 6. Inputs y Selectores Limpios */
     input, select, div[data-baseweb="select"] > div {
         background-color: #F8FAFC !important;
         border: 1px solid #CBD5E1 !important;
@@ -121,7 +114,6 @@ st.markdown("""
         box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.2) !important;
     }
 
-    /* 7. Métricas tipo Dashboard Ejecutivo */
     div[data-testid="stMetric"] {
         background: #FFFFFF;
         border: 1px solid #E2E8F0;
@@ -132,7 +124,6 @@ st.markdown("""
         overflow: hidden;
     }
     
-    /* Línea de acento superior en las métricas (Azul Pavo) */
     div[data-testid="stMetric"]::before {
         content: "";
         position: absolute;
@@ -158,7 +149,6 @@ st.markdown("""
         font-size: 0.85rem !important;
     }
 
-    /* 8. Pestañas (Tabs) estilo Píldora */
     button[data-baseweb="tab"] {
         font-family: 'Plus Jakarta Sans', sans-serif !important;
         font-weight: 700 !important;
@@ -174,7 +164,6 @@ st.markdown("""
         border-bottom: 3px solid #06B6D4 !important;
     }
 
-    /* 9. Tablas de datos elegantes */
     div[data-testid="stDataFrame"] {
         border-radius: 12px;
         border: 1px solid #E2E8F0;
@@ -365,7 +354,7 @@ def validar_importe_por_area(df: pd.DataFrame, presupuestos: dict) -> list[str]:
     return avisos
 
 # ==========================================================
-# UTILIDADES
+# UTILIDADES Y TIEMPO REAL
 # ==========================================================
 def limpiar_texto_operador(val) -> str:
     if val is None or (isinstance(val, float) and pd.isna(val)):
@@ -391,6 +380,16 @@ def show_flash():
     if "_flash" in st.session_state:
         msg, icon = st.session_state.pop("_flash")
         st.toast(msg, icon=icon)
+
+def get_live_dataframe(df_guardado: pd.DataFrame, dia: str) -> pd.DataFrame:
+    """Inyecta los valores actuales de los widgets en el DF para tiempo real."""
+    df_live = df_guardado.copy()
+    for idx, row in df_live.iterrows():
+        r = int(row["row"])
+        widget_key = f"imp_{dia}_{r}"
+        if widget_key in st.session_state:
+            df_live.loc[idx, "Importe"] = st.session_state[widget_key]
+    return df_live
 
 # ==========================================================
 # FETCH
@@ -688,23 +687,20 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
                      presupuestos: dict, f_elab: date, f_prog: date) -> pd.DataFrame:
     titulo = f"##### 🚗 Solicitud Oficial de Carga del {dia.upper()} (Carga: {MAPA_DIA_CARGA.get(dia.capitalize(), dia.upper())})"
     st.markdown(titulo)
-    st.caption("Selecciona operador y captura importe. Las barras muestran el consumo TOTAL del área (sumando lo ya guardado + lo que estás escribiendo).")
+    st.caption("Selecciona operador y captura importe. Las barras muestran el consumo TOTAL del área.")
 
     # 1. PRECALCULAR TOTALES REALES POR ÁREA
-    # Sumamos lo que ya está guardado en Lunes y Jueves
     live_totals = {}
     for sol in df_dia["Solicitante"].unique():
         sl = df_dia[df_dia["Solicitante"] == sol]["Importe"].sum()
         so = df_otro[df_otro["Solicitante"] == sol]["Importe"].sum()
         live_totals[sol] = sl + so
 
-    # Revisamos si el usuario tiene montos escritos (sin guardar) en la pantalla y los sumamos
     for _, row in df_dia.iterrows():
         r = int(row["row"])
         sol = row["Solicitante"]
         saved_val = float(row["Importe"])
         widget_key = f"imp_{dia}_{r}"
-        # st.session_state guarda lo que el usuario acaba de teclear
         live_val = st.session_state.get(widget_key, saved_val)
         live_totals[sol] = live_totals[sol] - saved_val + live_val
 
@@ -744,7 +740,7 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
 
             # 3. MOSTRAR BARRA USANDO EL TOTAL PRECALCULADO
             presupuesto_area = presupuestos.get(sol, 1.0)
-            total_area_semana = live_totals[sol]  # Usa el total real de toda el área
+            total_area_semana = live_totals[sol]
             pct = min(1.0, total_area_semana / presupuesto_area) if presupuesto_area > 0 else 0.0
             
             if total_area_semana > presupuesto_area:
@@ -888,6 +884,11 @@ def main():
 
     df_lunes, df_jueves = obtener_datos_dos_hojas()
 
+    # ¡AQUÍ ESTÁ LA MAGIA DEL TIEMPO REAL!
+    # Creamos copias con lo que el usuario tiene tecleado en los inputs
+    df_lunes_live = get_live_dataframe(df_lunes, "lunes")
+    df_jueves_live = get_live_dataframe(df_jueves, "jueves")
+
     st.markdown("<br>", unsafe_allow_html=True)
     tab_saldos, tab_lunes, tab_jueves, tab_auditoria, tab_mantenimiento = st.tabs([
         "📊 Presupuestos", "📄 LUNES", "📄 JUEVES", "✅ Auditoría", "🛠️ Cierre",
@@ -896,7 +897,8 @@ def main():
     # ---- TAB SALDOS ----
     with tab_saldos:
         st.markdown("##### 💵 Balance Semanal")
-        tl, tj = df_lunes["Importe"].sum(), df_jueves["Importe"].sum()
+        # Usamos las variables _live para que la tabla reaccione al instante
+        tl, tj = df_lunes_live["Importe"].sum(), df_jueves_live["Importe"].sum()
         tot = tl + tj
         saldo = PRESUPUESTO_GLOBAL - tot
         
@@ -913,8 +915,9 @@ def main():
         # --- TABLA MEJORADA CON BARRA DE PROGRESO ---
         filas, saldos_por_area, excedentes = [], {}, 0.0
         for sol, pe in presupuestos.items():
-            sl = df_lunes[df_lunes["Solicitante"] == sol]["Importe"].sum()
-            sj = df_jueves[df_jueves["Solicitante"] == sol]["Importe"].sum()
+            # Usamos las variables _live
+            sl = df_lunes_live[df_lunes_live["Solicitante"] == sol]["Importe"].sum()
+            sj = df_jueves_live[df_jueves_live["Solicitante"] == sol]["Importe"].sum()
             st_tot = sl + sj
             disp = pe - st_tot
             saldos_por_area[sol] = disp
@@ -1058,7 +1061,8 @@ def main():
     with tab_lunes:
         f_elab_l = st.date_input("Elaboración", value=hoy, key="felab_l")
         f_prog_l = st.date_input("Programación", value=default_prog_fecha("lunes", hoy), key="fprog_l")
-        render_carga_dia("lunes", df_lunes, df_jueves, presupuestos, f_elab_l, f_prog_l)
+        # Pasamos las versiones LIVE para que la barra también esté sincronizada
+        render_carga_dia("lunes", df_lunes_live, df_jueves_live, presupuestos, f_elab_l, f_prog_l)
 
     # ---- TAB JUEVES ----
     with tab_jueves:
@@ -1066,7 +1070,8 @@ def main():
                 f"**${max(0.0, PRESUPUESTO_GLOBAL - tl):,.2f}**.")
         f_elab_j = st.date_input("Elaboración", value=hoy, key="felab_j")
         f_prog_j = st.date_input("Programación", value=default_prog_fecha("jueves", hoy), key="fprog_j")
-        render_carga_dia("jueves", df_jueves, df_lunes, presupuestos, f_elab_j, f_prog_j)
+        # Pasamos las versiones LIVE
+        render_carga_dia("jueves", df_jueves_live, df_lunes_live, presupuestos, f_elab_j, f_prog_j)
 
     # ---- TAB AUDITORÍA ----
     with tab_auditoria:
