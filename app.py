@@ -683,13 +683,13 @@ def login_flow():
                     st.error("Contraseña incorrecta.")
 
 # ==========================================================
-# RENDER CARGA
+# RENDER CARGA (CON BARRA DE PROGRESO POR FILA)
 # ==========================================================
 def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
                      presupuestos: dict, f_elab: date, f_prog: date) -> pd.DataFrame:
     titulo = f"##### 🚗 Solicitud Oficial de Carga del {dia.upper()} (Carga: {MAPA_DIA_CARGA.get(dia.capitalize(), dia.upper())})"
     st.markdown(titulo)
-    st.caption("Selecciona operador y captura importe. Los cambios requieren Guardar.")
+    st.caption("Selecciona operador y captura importe. Las barras de progreso muestran el consumo semanal del área.")
 
     nuevos = []
     for _, row in df_dia.iterrows():
@@ -703,7 +703,9 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
         idx = ops.index(cur) if cur in ops else 0
 
         with st.container(border=True):
-            c_a, c_v, c_p, c_o, c_i = st.columns([1.6, 1.3, 1.0, 2.0, 1.1])
+            # Ampliamos las columnas para hacer espacio a la barra de progreso
+            c_a, c_v, c_p, c_o, c_i, c_prog = st.columns([1.5, 1.2, 0.9, 1.8, 0.9, 1.7])
+            
             c_a.markdown(f"**{sol}**")
             c_v.write(row["Vehículo"])
             c_p.markdown(f"`{row['Placa']}`")
@@ -722,6 +724,27 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
                 step=50.0, min_value=0.0, format="%.2f",
                 key=f"imp_{dia}_{r}", label_visibility="collapsed",
             )
+
+            # --- CÁLCULO DE LA BARRA DE PROGRESO DEL ÁREA ---
+            # 1. Sumar lo que va del día actual (usando el valor que se acaba de escribir)
+            df_temp = df_dia.copy()
+            df_temp.loc[df_temp["row"] == r, "Importe"] = imp
+            total_area_dia = df_temp[df_temp["Solicitante"] == sol]["Importe"].sum()
+            
+            # 2. Sumar lo del otro día (Lunes o Jueves)
+            total_area_other = df_otro[df_otro["Solicitante"] == sol]["Importe"].sum()
+            
+            # 3. Total semanal del área y porcentaje
+            total_area_semana = total_area_dia + total_area_other
+            presupuesto_area = presupuestos.get(sol, 1.0)
+            pct = min(1.0, total_area_semana / presupuesto_area) if presupuesto_area > 0 else 0.0
+            
+            # 4. Renderizar la barra
+            if total_area_semana > presupuesto_area:
+                c_prog.progress(1.0, text=f"⚠️ Excedido ({pct*100:.0f}%)")
+            else:
+                c_prog.progress(pct, text=f"{pct*100:.0f}% del Área")
+            c_prog.caption(f"Semana: ${total_area_semana:,.0f} / ${presupuesto_area:,.0f}")
 
         nuevos.append({
             "row": r, "Solicitante": sol, "Vehículo": row["Vehículo"],
@@ -869,14 +892,18 @@ def main():
         tl, tj = df_lunes["Importe"].sum(), df_jueves["Importe"].sum()
         tot = tl + tj
         saldo = PRESUPUESTO_GLOBAL - tot
+        
         c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Presupuesto Global", f"${PRESUPUESTO_GLOBAL:,.2f}")
+        c1.metric("Presupuesto Global", f"${PRESUPUESTO_GLOBAL:,.2f}", help="Tope total de la semana")
         c2.metric("Solicitado Lunes", f"${tl:,.2f}")
         c3.metric("Solicitado Jueves", f"${tj:,.2f}")
-        c4.metric("Saldo Libre", f"${saldo:,.2f}",
+        c4.metric("Saldo Libre", f"${saldo:,.2f}", 
+                  delta="Restante" if saldo >= 0 else "Excedido",
                   delta_color="normal" if saldo >= 0 else "inverse")
 
         st.write("")
+        
+        # --- TABLA MEJORADA CON BARRA DE PROGRESO ---
         filas, saldos_por_area, excedentes = [], {}, 0.0
         for sol, pe in presupuestos.items():
             sl = df_lunes[df_lunes["Solicitante"] == sol]["Importe"].sum()
@@ -886,17 +913,44 @@ def main():
             saldos_por_area[sol] = disp
             if disp < 0:
                 excedentes += abs(disp)
+            
+            pct_uso = min(1.0, st_tot / pe) if pe > 0 else 0.0
+            nombre_corto = sol.split()[0] + " " + sol.split()[1] if len(sol.split()) > 1 else sol
+            
             est = ("✅ 100%" if disp == 0 else
                    "⚠️ Excedido" if disp < 0 else
                    "🟢 Con Saldo" if st_tot > 0 else "⚪ Sin Carga")
+            
             filas.append({
-                "Área": sol, "Base": PRESUPUESTO_BASE_POR_SOLICITANTE.get(sol, 0),
-                "Autorizado": pe, "Lunes": sl, "Jueves": sj,
-                "Total": st_tot, "Saldo": disp, "Estatus": est,
+                "Área": nombre_corto, 
+                "Autorizado": pe, 
+                "Lunes": sl, 
+                "Jueves": sj,
+                "Total Solicitado": st_tot, 
+                "Saldo": disp, 
+                "Uso": pct_uso,
+                "Estatus": est,
             })
-        st.dataframe(pd.DataFrame(filas), use_container_width=True, hide_index=True,
-                     column_config={k: st.column_config.NumberColumn(format="$%.2f")
-                                    for k in ("Base", "Autorizado", "Lunes", "Jueves", "Total", "Saldo")})
+            
+        st.dataframe(
+            pd.DataFrame(filas), 
+            use_container_width=True, 
+            hide_index=True,
+            column_config={
+                "Autorizado": st.column_config.NumberColumn(format="$%.2f"),
+                "Lunes": st.column_config.NumberColumn(format="$%.2f"),
+                "Jueves": st.column_config.NumberColumn(format="$%.2f"),
+                "Total Solicitado": st.column_config.NumberColumn(format="$%.2f"),
+                "Saldo": st.column_config.NumberColumn(format="$%.2f"),
+                "Uso": st.column_config.ProgressColumn(
+                    "Consumo Presupuesto",
+                    help="Porcentaje del presupuesto ejercido",
+                    format="%.0f%%",
+                    min_value=0.0,
+                    max_value=1.0,
+                ),
+            }
+        )
 
         st.divider()
         st.markdown("##### 🔀 Comodín y Transferencias")
@@ -906,36 +960,38 @@ def main():
                                      max(0.0, saldo + excedentes)))
 
         col1, col2 = st.columns(2)
+        
+        # --- PANEL DE COMODÍN ---
         with col1:
             with st.container(border=True):
-                st.markdown(f"🎁 **Bolsa Comodín (${BOLSA_COMODIN_TOTAL:,.2f})**")
+                st.markdown(f"🎁 **Bolsa Comodín** (${BOLSA_COMODIN_TOTAL:,.2f})")
+                
                 if comodin_disp > 0:
-                    st.info(f"Disponible: `${comodin_disp:,.2f}` | Asignado: `${comodin_usado:,.2f}`")
+                    st.info(f"💵 Disponible para asignar: **${comodin_disp:,.2f}**")
+                    dest = st.selectbox("Asignar a:", list(PRESUPUESTO_BASE_POR_SOLICITANTE), key="comodin_dest")
+                    st.caption(f"Saldo actual de {dest}: `${saldos_por_area.get(dest, 0):,.2f}`")
+                    monto = st.number_input("Monto a asignar $", min_value=0.0, max_value=float(comodin_disp), step=50.0, value=0.0, key="comodin_monto")
+                    
+                    if st.button("➕ Asignar Comodín", use_container_width=True, key="btn_comodin"):
+                        if monto > 0:
+                            asig[dest] = asig.get(dest, 0.0) + monto
+                            cfg["asignacion_comodin"] = asig
+                            cfg.setdefault("historial_movimientos", []).append({
+                                "fecha": ahora.strftime("%d/%m/%Y %I:%M %p"),
+                                "tipo": "🎁 COMODÍN", "origen": "BOLSA",
+                                "destino": dest, "monto": float(monto),
+                            })
+                            if guardar_config(cfg):
+                                flash(f"Comodín ${monto:,.2f} → {dest}", "✅")
+                                st.rerun()
+                        else:
+                            st.warning("El monto debe ser mayor a $0.")
                 else:
-                    st.error("🔒 Comodín agotado.")
+                    st.success("✅ **Comodín Agotado**")
+                    for k, v in asig.items():
+                        st.markdown(f"- {v:,.2f} asignados a **{k}**")
 
-                dest = st.selectbox("Asignar a:", list(PRESUPUESTO_BASE_POR_SOLICITANTE),
-                                    key="comodin_dest", disabled=comodin_disp <= 0)
-                st.caption(f"Saldo {dest}: `${saldos_por_area.get(dest, 0):,.2f}`")
-                monto = st.number_input("Monto $", min_value=0.0,
-                                        max_value=float(comodin_disp), step=50.0,
-                                        value=0.0, key="comodin_monto", disabled=comodin_disp <= 0)
-                if st.button("➕ Asignar Comodín", use_container_width=True,
-                             disabled=comodin_disp <= 0, key="btn_comodin"):
-                    if monto <= 0:
-                        st.warning("Monto > $0.")
-                    else:
-                        asig[dest] = asig.get(dest, 0.0) + monto
-                        cfg["asignacion_comodin"] = asig
-                        cfg.setdefault("historial_movimientos", []).append({
-                            "fecha": ahora.strftime("%d/%m/%Y %I:%M %p"),
-                            "tipo": "🎁 COMODÍN", "origen": "BOLSA",
-                            "destino": dest, "monto": float(monto),
-                        })
-                        if guardar_config(cfg):
-                            flash(f"Comodín ${monto:,.2f} → {dest}", "✅")
-                            st.rerun()
-
+        # --- PANEL DE TRANSFERENCIAS ---
         with col2:
             with st.container(border=True):
                 st.markdown("🤝 **Transferencia entre Áreas**")
@@ -944,47 +1000,52 @@ def main():
                 orig = co.selectbox("Origen:", lista, key="tr_orig")
                 destinos = [s for s in lista if s != orig]
                 dest = cd.selectbox("Destino:", destinos, key="tr_dest")
+                
                 s_orig = max(0.0, saldos_por_area.get(orig, 0.0))
-                st.info(f"Saldo {orig}: `${s_orig:,.2f}`")
-                monto_t = st.number_input("Monto $", min_value=0.0,
-                                          max_value=float(s_orig), step=50.0,
-                                          value=0.0, key="tr_monto", disabled=s_orig <= 0)
-                if st.button("🔄 Transferir", use_container_width=True,
-                             disabled=s_orig <= 0, key="btn_trans"):
-                    if monto_t <= 0:
-                        st.warning("Monto > $0.")
-                    else:
-                        cfg.setdefault("transferencias_libres", []).append({
-                            "origen": orig, "destino": dest, "monto": float(monto_t),
-                        })
-                        cfg.setdefault("historial_movimientos", []).append({
-                            "fecha": ahora.strftime("%d/%m/%Y %I:%M %p"),
-                            "tipo": "🤝 TRANSFERENCIA", "origen": orig,
-                            "destino": dest, "monto": float(monto_t),
-                        })
-                        if guardar_config(cfg):
-                            flash(f"${monto_t:,.2f} de {orig} → {dest}", "🤝")
-                            st.rerun()
+                
+                if s_orig > 0:
+                    st.info(f"💵 Saldo disponible en {orig.split()[0]}: **${s_orig:,.2f}**")
+                    monto_t = st.number_input("Monto a transferir $", min_value=0.0, max_value=float(s_orig), step=50.0, value=0.0, key="tr_monto")
+                    
+                    if st.button("🔄 Ejecutar Transferencia", use_container_width=True, key="btn_trans"):
+                        if monto_t > 0:
+                            cfg.setdefault("transferencias_libres", []).append({
+                                "origen": orig, "destino": dest, "monto": float(monto_t),
+                            })
+                            cfg.setdefault("historial_movimientos", []).append({
+                                "fecha": ahora.strftime("%d/%m/%Y %I:%M %p"),
+                                "tipo": "🤝 TRANSFERENCIA", "origen": orig,
+                                "destino": dest, "monto": float(monto_t),
+                            })
+                            if guardar_config(cfg):
+                                flash(f"${monto_t:,.2f} transferidos a {dest.split()[0]}", "🤝")
+                                st.rerun()
+                        else:
+                            st.warning("El monto debe ser mayor a $0.")
+                else:
+                    st.error(f"🔒 **{orig.split()[0]} no tiene saldo disponible** ($0.00). No se pueden realizar transferencias.")
 
+        # --- BITÁCORA ---
         hist = cfg.get("historial_movimientos", [])
         if hist:
             st.write("")
-            st.markdown("##### 📜 Bitácora")
-            st.dataframe(pd.DataFrame(hist), use_container_width=True, hide_index=True,
-                         column_config={"monto": st.column_config.NumberColumn("Monto", format="$%.2f")})
+            st.markdown("##### 📜 Bitácora de Movimientos")
+            df_hist = pd.DataFrame(hist)
+            df_hist = df_hist.rename(columns={"fecha": "Fecha", "tipo": "Tipo", "origen": "Origen", "destino": "Destino", "monto": "Monto"})
+            st.dataframe(df_hist, use_container_width=True, hide_index=True,
+                         column_config={"Monto": st.column_config.NumberColumn(format="$%.2f")})
 
         st.divider()
-        st.markdown("##### ⚠️ Reset de Presupuestos")
-        conf_reset = st.checkbox("Confirmo restablecer comodín, transferencias y bitácora",
-                                 key="conf_reset_saldos")
-        if st.button("🔄 Restablecer a Valores Base", use_container_width=True,
-                     disabled=not conf_reset, key="btn_reset_saldos"):
-            cfg["asignacion_comodin"] = {}
-            cfg["transferencias_libres"] = []
-            cfg["historial_movimientos"] = []
-            if guardar_config(cfg):
-                flash("Presupuestos restablecidos", "🔄")
-                st.rerun()
+        with st.expander("⚠️ Zona de Peligro: Resetear Presupuestos"):
+            st.write("Esto borrará todos los comodines, transferencias y la bitácora, devolviendo los montos a su valor Base.")
+            conf_reset = st.checkbox("Confirmo que deseo borrar todos los movimientos", key="conf_reset_saldos")
+            if st.button("🔄 Restablecer a Valores Base", use_container_width=True, disabled=not conf_reset, key="btn_reset_saldos", type="primary"):
+                cfg["asignacion_comodin"] = {}
+                cfg["transferencias_libres"] = []
+                cfg["historial_movimientos"] = []
+                if guardar_config(cfg):
+                    flash("Presupuestos restablecidos", "🔄")
+                    st.rerun()
 
     # ---- TAB LUNES ----
     with tab_lunes:
