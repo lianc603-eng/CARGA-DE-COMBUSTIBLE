@@ -283,7 +283,6 @@ def leer_config() -> dict:
         except Exception as e:
             log.error(f"No se pudo leer {CONFIG_FILE}: {e}")
 
-    # Migrar passwords en texto plano → hash
     pwds = cfg.setdefault("passwords", {})
     migrated = False
     for user, pwd in list(pwds.items()):
@@ -683,14 +682,33 @@ def login_flow():
                     st.error("Contraseña incorrecta.")
 
 # ==========================================================
-# RENDER CARGA (CON BARRA DE PROGRESO POR FILA)
+# RENDER CARGA (CON PRECALCULO DE TOTALES DE ÁREA EN TIEMPO REAL)
 # ==========================================================
 def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
                      presupuestos: dict, f_elab: date, f_prog: date) -> pd.DataFrame:
     titulo = f"##### 🚗 Solicitud Oficial de Carga del {dia.upper()} (Carga: {MAPA_DIA_CARGA.get(dia.capitalize(), dia.upper())})"
     st.markdown(titulo)
-    st.caption("Selecciona operador y captura importe. Las barras de progreso muestran el consumo semanal del área.")
+    st.caption("Selecciona operador y captura importe. Las barras muestran el consumo TOTAL del área (sumando lo ya guardado + lo que estás escribiendo).")
 
+    # 1. PRECALCULAR TOTALES REALES POR ÁREA
+    # Sumamos lo que ya está guardado en Lunes y Jueves
+    live_totals = {}
+    for sol in df_dia["Solicitante"].unique():
+        sl = df_dia[df_dia["Solicitante"] == sol]["Importe"].sum()
+        so = df_otro[df_otro["Solicitante"] == sol]["Importe"].sum()
+        live_totals[sol] = sl + so
+
+    # Revisamos si el usuario tiene montos escritos (sin guardar) en la pantalla y los sumamos
+    for _, row in df_dia.iterrows():
+        r = int(row["row"])
+        sol = row["Solicitante"]
+        saved_val = float(row["Importe"])
+        widget_key = f"imp_{dia}_{r}"
+        # st.session_state guarda lo que el usuario acaba de teclear
+        live_val = st.session_state.get(widget_key, saved_val)
+        live_totals[sol] = live_totals[sol] - saved_val + live_val
+
+    # 2. DIBUJAR LA INTERFAZ
     nuevos = []
     for _, row in df_dia.iterrows():
         r = int(row["row"])
@@ -724,13 +742,9 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
                 key=f"imp_{dia}_{r}", label_visibility="collapsed",
             )
 
-            # --- CÁLCULO DE LA BARRA DE PROGRESO DEL ÁREA ---
-            df_temp = df_dia.copy()
-            df_temp.loc[df_temp["row"] == r, "Importe"] = imp
-            total_area_dia = df_temp[df_temp["Solicitante"] == sol]["Importe"].sum()
-            total_area_other = df_otro[df_otro["Solicitante"] == sol]["Importe"].sum()
-            total_area_semana = total_area_dia + total_area_other
+            # 3. MOSTRAR BARRA USANDO EL TOTAL PRECALCULADO
             presupuesto_area = presupuestos.get(sol, 1.0)
+            total_area_semana = live_totals[sol]  # Usa el total real de toda el área
             pct = min(1.0, total_area_semana / presupuesto_area) if presupuesto_area > 0 else 0.0
             
             if total_area_semana > presupuesto_area:
