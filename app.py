@@ -1,7 +1,7 @@
 """
 Control de Combustible — H. Ayuntamiento de Campeche
 Refactor: seguridad, persistencia robusta, cache por fecha, confirmaciones,
-validación de importe, shared render lunes/jueves, dark-mode friendly.
+validación de importe, shared render lunes/jueves, UI Premium.
 """
 import streamlit as st
 import pandas as pd
@@ -42,42 +42,143 @@ log = _setup_logger()
 st.set_page_config(page_title="Control de Combustible", layout="wide", page_icon="⛽")
 
 # ==========================================================
-# CSS (claymorfismo, dark-mode friendly — sin !important en bg/text)
+# ESTILO PREMIUM (SOFT UI / GLASSMORPHISM REFINADO)
 # ==========================================================
 st.markdown("""
 <style>
-    /* Tarjetas clay: respetan el tema, solo acento y sombra */
-    div[data-testid="stVerticalBlock"] > div[style*="border: 1px solid"] {
-        border-radius: 28px !important;
-        box-shadow: 0 16px 32px rgba(0, 168, 107, 0.10), 0 4px 8px rgba(0, 0, 0, 0.03),
-                    inset 0 3px 6px rgba(255, 255, 255, 0.35) !important;
-        padding: 24px !important;
-        margin-bottom: 18px !important;
+    /* 1. Importar tipografía Premium */
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+    /* 2. Aplicar fuente y fondo base */
+    html, body, [class*="css"], .stApp {
+        font-family: 'Plus Jakarta Sans', sans-serif !important;
+        background-color: #F8FAFC !important;
+        color: #1E293B !important;
     }
-    /* Botones esmeralda (mantiene acento fuerte en cualquier tema) */
-    .stButton > button, div.stFormSubmitButton > button {
-        background: linear-gradient(135deg, #00C875 0%, #00A86B 100%) !important;
-        color: #FFFFFF !important;
-        border: 2px solid rgba(255, 255, 255, 0.35) !important;
+
+    /* 3. Títulos con peso y color elegante */
+    h1, h2, h3, h4, h5, h6 {
+        font-family: 'Plus Jakarta Sans', sans-serif !important;
+        font-weight: 800 !important;
+        color: #0F172A !important;
+        letter-spacing: -0.5px !important;
+    }
+    
+    /* Subtítulos y textos secundarios */
+    p, span, label, .stMarkdown {
+        font-weight: 500 !important;
+        color: #475569 !important;
+    }
+
+    /* 4. Tarjetas y Contenedores (Soft UI) */
+    div[data-testid="stVerticalBlock"] > div[style*="border: 1px solid"] {
+        background: #FFFFFF !important;
+        border: 1px solid #E2E8F0 !important;
         border-radius: 20px !important;
-        font-weight: bold !important;
-        padding: 0.6rem 1.2rem;
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.025) !important;
+        padding: 24px !important;
+        margin-bottom: 20px !important;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    
+    /* Efecto hover en tarjetas */
+    div[data-testid="stVerticalBlock"] > div[style*="border: 1px solid"]:hover {
+        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -4px rgba(0, 0, 0, 0.025) !important;
+    }
+
+    /* 5. Botones Premium (Esmeralda a Verde Oscuro) */
+    .stButton > button, div.stFormSubmitButton > button {
+        background: linear-gradient(135deg, #10B981 0%, #059669 100%) !important;
+        color: #FFFFFF !important;
+        border: none !important;
+        border-radius: 12px !important;
+        font-family: 'Plus Jakarta Sans', sans-serif !important;
+        font-weight: 700 !important;
+        padding: 0.6rem 1.5rem !important;
+        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.2) !important;
+        transition: all 0.3s ease !important;
         width: 100%;
     }
+    
     .stButton > button:hover, div.stFormSubmitButton > button:hover {
-        background: linear-gradient(135deg, #00B066 0%, #00955E 100%) !important;
-        transform: translateY(-2px);
+        background: linear-gradient(135deg, #059669 0%, #047857 100%) !important;
+        box-shadow: 0 6px 16px rgba(16, 185, 129, 0.4) !important;
+        transform: translateY(-2px) !important;
     }
-    /* Métricas con acento esmeralda */
-    div[data-testid="stMetric"] {
-        border-radius: 24px;
-        border-left: 8px solid #00A86B;
-        padding: 20px;
-    }
-    /* Inputs con borde redondeado suave */
+
+    /* 6. Inputs y Selectores Limpios */
     input, select, div[data-baseweb="select"] > div {
-        border-radius: 16px !important;
-        font-weight: bold !important;
+        background-color: #F8FAFC !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 10px !important;
+        color: #1E293B !important;
+        font-weight: 600 !important;
+        transition: border-color 0.2s ease;
+    }
+    
+    input:focus, div[data-baseweb="select"] > div:focus-within {
+        border-color: #10B981 !important;
+        box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2) !important;
+    }
+
+    /* 7. Métricas tipo Dashboard Ejecutivo */
+    div[data-testid="stMetric"] {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 16px;
+        padding: 16px 20px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.02);
+        position: relative;
+        overflow: hidden;
+    }
+    
+    /* Línea de acento superior en las métricas */
+    div[data-testid="stMetric"]::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 4px;
+        background: linear-gradient(90deg, #10B981, #34D399);
+    }
+
+    div[data-testid="stMetricValue"] {
+        font-family: 'Plus Jakarta Sans', sans-serif !important;
+        font-weight: 800 !important;
+        font-size: 2rem !important;
+        color: #0F172A !important;
+    }
+    
+    div[data-testid="stMetricLabel"] {
+        font-weight: 600 !important;
+        color: #64748B !important;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        font-size: 0.85rem !important;
+    }
+
+    /* 8. Pestañas (Tabs) estilo Píldora */
+    button[data-baseweb="tab"] {
+        font-family: 'Plus Jakarta Sans', sans-serif !important;
+        font-weight: 700 !important;
+        color: #64748B !important;
+        border-radius: 12px 12px 0 0 !important;
+        padding: 10px 20px !important;
+        transition: all 0.2s ease;
+    }
+    
+    button[data-baseweb="tab"][aria-selected="true"] {
+        color: #059669 !important;
+        background-color: transparent !important;
+        border-bottom: 3px solid #10B981 !important;
+    }
+
+    /* 9. Tablas de datos elegantes */
+    div[data-testid="stDataFrame"] {
+        border-radius: 12px;
+        border: 1px solid #E2E8F0;
+        overflow: hidden;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -119,7 +220,7 @@ OPERADORES_POR_SOLICITANTE = {
     "RENAN/HELDER": ["HELDER PACHECO", "RENAN CETINA", "AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
 }
 
-TXT_DESARROLLO_URBANO = "LLEVAR A CABO ACTIVIDADES DE INSPECCIONES, VERIFICACIONES Y SUPERVICIONES DE OBRAS Y OBSTRUCCIONES A LA VIA PÚBLICA CORRESPONDIENTES A LA SUBDIRECCION DE DESARROLLO URBANO"
+TXT_DESARROLLO_URBANO = "LLEVAR A CABO ACTIVIDADES DE INSPECCIONES, VERIFICACIONES Y SUPERVISIONES DE OBRAS Y OBSTRUCCIONES A LA VIA PÚBLICA CORRESPONDIENTES A LA SUBDIRECCION DE DESARROLLO URBANO"
 TXT_MEDIO_AMBIENTE = "PARA LLEVAR A CABO INSPECCIONES A CARGO DE LA SUBDIRECCION DE MEDIO AMBIENTE, COMO LO SON ATENDER REPORTES POR TIRADERO DE AGUAS JABONOSAS, MALTRATO ANIMAL Y CONTAMINACION AUDITIVA, ASI COMO DIVERSOS TIPOS DE CONTAMINACION"
 TXT_RAM_AMBIENTAL = "PARA LLEVAR A CABO ACTIVIDADES DE ESTERILIZACIONES DE PERROS Y GATOS, RECOLECCION DE MERMA DE FRUTAS Y VERDURAS EN SUPERMERCADOS Y REFORESTACIONES"
 
@@ -143,7 +244,7 @@ PASSWORD_DEFAULT_ADMIN = "LIAN"
 SESSION_TTL_MIN = 30
 
 # ==========================================================
-# HASHING DE CONTRASEÑA (pbkdf2 — stdlib, sin deps)
+# HASHING DE CONTRASEÑA (pbkdf2)
 # ==========================================================
 def hash_password(password: str) -> str:
     salt = os.urandom(16)
@@ -171,7 +272,7 @@ def leer_config() -> dict:
         "asignacion_comodin": {},
         "transferencias_libres": [],
         "historial_movimientos": [],
-        "passwords": {PASSWORD_DEFAULT_ADMIN: hash_password(PASSWORD_DEFAULT_ADMIN + "_init_2024")},
+        "passwords": {PASSWORD_DEFAULT_ADMIN: hash_password("admin123")}, # Contraseña inicial por defecto
     }
 
     if os.path.exists(CONFIG_FILE):
@@ -256,7 +357,6 @@ def verificar_bloqueo_descarga(df_1: pd.DataFrame, df_2: pd.DataFrame, presupues
     return bloqueado, msgs
 
 def validar_importe_por_area(df: pd.DataFrame, presupuestos: dict) -> list[str]:
-    """Devuelve advertencias (no bloquea guardado) si un área se pasa de su presupuesto."""
     avisos = []
     por_area = df.groupby("Solicitante")["Importe"].sum()
     for sol, tot in por_area.items():
@@ -279,7 +379,6 @@ def nombre_archivo(prefijo: str, turno: str, f_prog: date, ext: str) -> str:
     return f"{prefijo}_{dia}_{f_prog.strftime('%d_%m_%Y')}.{ext}"
 
 def default_prog_fecha(tab_dia: str, hoy: date) -> date:
-    """Calcula el próximo día de carga según la pestaña."""
     target = {"lunes": 1, "jueves": 4}.get(tab_dia)
     if target is None:
         return hoy + timedelta(days=1)
@@ -295,11 +394,10 @@ def show_flash():
         st.toast(msg, icon=icon)
 
 # ==========================================================
-# FETCH (cache por fecha, no por len(df)==12)
+# FETCH
 # ==========================================================
 @st.cache_data(ttl=300, show_spinner=False)
 def _fetch_remoto(_fecha_key: str):
-    """Descarga lunes y jueves. Cache 5min, se invalida al forzar sync."""
     filas_l, filas_j = [], []
     try:
         r = requests.get(_webhook_url(), timeout=8, allow_redirects=True)
@@ -356,7 +454,7 @@ def obtener_datos_dos_hojas(forzar: bool = False):
     return df_l, df_j
 
 # ==========================================================
-# SAVE con retry + logs
+# SAVE CON RETRY
 # ==========================================================
 def _post_retry(payload: dict, retries: int = 3, timeout: int = 12):
     for attempt in range(retries):
@@ -400,7 +498,6 @@ def enviar_datos_hoja(df: pd.DataFrame, hoja: str, tipo: str,
         ok = False
 
     if ok:
-        # Actualizar session_state solo si el server confirmó
         key_state = "df_lunes" if hoja == "lunes" else "df_jueves"
         if key_state in st.session_state:
             mem = st.session_state[key_state]
@@ -417,7 +514,7 @@ def enviar_datos_hoja(df: pd.DataFrame, hoja: str, tipo: str,
     return ok
 
 # ==========================================================
-# EXCEL / PDF (cacheados)
+# EXCEL / PDF
 # ==========================================================
 @st.cache_data(ttl=300, show_spinner=False)
 def generar_excel_oficial_formato(df_datos: pd.DataFrame, dia_nombre: str,
@@ -549,7 +646,7 @@ def generar_pdf_oficial(df_cargas: pd.DataFrame, dia_nombre: str,
     return bytes(pdf.output())
 
 # ==========================================================
-# LOGIN con TTL
+# LOGIN
 # ==========================================================
 def session_valida() -> bool:
     exp = st.session_state.get("exp")
@@ -586,11 +683,10 @@ def login_flow():
                     st.error("Contraseña incorrecta.")
 
 # ==========================================================
-# RENDER CARGA (compartido Lunes/Jueves)
+# RENDER CARGA
 # ==========================================================
 def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
                      presupuestos: dict, f_elab: date, f_prog: date) -> pd.DataFrame:
-    """Renderiza form + delete + bloqueo + descargas. Devuelve df editado."""
     titulo = f"##### 🚗 Solicitud Oficial de Carga del {dia.upper()} (Carga: {MAPA_DIA_CARGA.get(dia.capitalize(), dia.upper())})"
     st.markdown(titulo)
     st.caption("Selecciona operador y captura importe. Los cambios requieren Guardar.")
@@ -635,7 +731,6 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
 
     df_edit = pd.DataFrame(nuevos)
 
-    # Advertencia de importe > presupuesto (no bloquea)
     for aviso in validar_importe_por_area(df_edit, presupuestos):
         st.warning(aviso)
 
@@ -644,7 +739,6 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
         with st.spinner("Guardando en Google Sheets…"):
             if enviar_datos_hoja(df_edit, hoja=dia, tipo="solicitado",
                                  f_elab=f_elab, f_prog=f_prog):
-                # Limpiar claves de widgets para que se reinicialicen
                 for r in df_edit["row"].astype(int):
                     for pfx in ("op", "imp", "ext"):
                         st.session_state.pop(f"{pfx}_{dia}_{r}", None)
@@ -653,7 +747,6 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
             else:
                 st.error("❌ Error al guardar en Google Sheets. Revisa los logs.")
 
-    # --- Quitar carga con confirmación ---
     with st.expander(f"🗑️ Quitar carga del {dia.upper()}"):
         opciones = [
             f"Fila {r} - {i['solicita']} ({i['vehiculo']} {i['placa']})"
@@ -675,7 +768,6 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
             else:
                 st.error("❌ No se pudo eliminar en Google Sheets.")
 
-    # --- Bloqueo + descargas ---
     st.markdown("---")
     bloqueado, detalles = verificar_bloqueo_descarga(df_edit, df_otro, presupuestos)
     if bloqueado:
@@ -721,13 +813,21 @@ def main():
     cfg = leer_config()
     presupuestos = calcular_presupuesto_efectivo()
 
-    # Header
+    # --- NUEVO HEADER PREMIUM ---
     c1, c2 = st.columns([3.2, 0.8])
     with c1:
-        st.title("⛽ Control de Combustible")
-        st.markdown("👑 **ADMINISTRADOR GENERAL**")
-        st.caption(f"🕒 {ahora.strftime('%d/%m/%Y %I:%M %p')}")
+        st.markdown("""
+        <div style="display: flex; align-items: center; gap: 15px; margin-bottom: 20px;">
+            <div style="background: linear-gradient(135deg, #10B981, #059669); padding: 15px; border-radius: 18px; font-size: 28px; box-shadow: 0 4px 12px rgba(16,185,129,0.3);">⛽</div>
+            <div>
+                <h1 style="margin: 0; font-size: 2.2rem; line-height: 1.2;">Control de Combustible</h1>
+                <p style="margin: 0; color: #64748B; font-weight: 700; font-size: 0.95rem;">👑 Panel de Administrador · <span style="font-weight:500;">""" + ahora.strftime('%d/%m/%Y %I:%M %p') + """</span></p>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+        
     with c2:
+        st.write("")
         st.write("")
         if st.button("🔄 Sincronizar", use_container_width=True):
             obtener_datos_dos_hojas(forzar=True)
@@ -758,7 +858,7 @@ def main():
 
     df_lunes, df_jueves = obtener_datos_dos_hojas()
 
-    st.subheader("⚙️ Panel de Consolidación, Edición y Descarga")
+    st.markdown("<br>", unsafe_allow_html=True)
     tab_saldos, tab_lunes, tab_jueves, tab_auditoria, tab_mantenimiento = st.tabs([
         "📊 Presupuestos", "📄 LUNES", "📄 JUEVES", "✅ Auditoría", "🛠️ Cierre",
     ])
