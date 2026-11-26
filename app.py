@@ -1,7 +1,7 @@
 """
 Control de Combustible — H. Ayuntamiento de Campeche
 Refactor: seguridad, persistencia robusta, cache por fecha, confirmaciones,
-validación de importe, shared render lunes/jueves, UI Premium.
+validación de importe, shared render lunes/jueves, UI Premium (Azul Pavo).
 """
 import streamlit as st
 import pandas as pd
@@ -42,7 +42,7 @@ log = _setup_logger()
 st.set_page_config(page_title="Control de Combustible", layout="wide", page_icon="⛽")
 
 # ==========================================================
-# ESTILO PREMIUM (SOFT UI / GLASSMORPHISM REFINADO)
+# ESTILO PREMIUM (SOFT UI - TEMA AZUL PAVO)
 # ==========================================================
 st.markdown("""
 <style>
@@ -86,23 +86,23 @@ st.markdown("""
         box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -4px rgba(0, 0, 0, 0.025) !important;
     }
 
-    /* 5. Botones Premium (Esmeralda a Verde Oscuro) */
+    /* 5. Botones Premium (Azul Pavo / Teal) */
     .stButton > button, div.stFormSubmitButton > button {
-        background: linear-gradient(135deg, #10B981 0%, #059669 100%) !important;
+        background: linear-gradient(135deg, #06B6D4 0%, #0891B2 100%) !important;
         color: #FFFFFF !important;
         border: none !important;
         border-radius: 12px !important;
         font-family: 'Plus Jakarta Sans', sans-serif !important;
         font-weight: 700 !important;
         padding: 0.6rem 1.5rem !important;
-        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.2) !important;
+        box-shadow: 0 4px 12px rgba(6, 182, 212, 0.25) !important;
         transition: all 0.3s ease !important;
         width: 100%;
     }
     
     .stButton > button:hover, div.stFormSubmitButton > button:hover {
-        background: linear-gradient(135deg, #059669 0%, #047857 100%) !important;
-        box-shadow: 0 6px 16px rgba(16, 185, 129, 0.4) !important;
+        background: linear-gradient(135deg, #0891B2 0%, #0E7490 100%) !important;
+        box-shadow: 0 6px 16px rgba(6, 182, 212, 0.4) !important;
         transform: translateY(-2px) !important;
     }
 
@@ -117,8 +117,8 @@ st.markdown("""
     }
     
     input:focus, div[data-baseweb="select"] > div:focus-within {
-        border-color: #10B981 !important;
-        box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2) !important;
+        border-color: #06B6D4 !important;
+        box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.2) !important;
     }
 
     /* 7. Métricas tipo Dashboard Ejecutivo */
@@ -132,7 +132,7 @@ st.markdown("""
         overflow: hidden;
     }
     
-    /* Línea de acento superior en las métricas */
+    /* Línea de acento superior en las métricas (Azul Pavo) */
     div[data-testid="stMetric"]::before {
         content: "";
         position: absolute;
@@ -140,7 +140,7 @@ st.markdown("""
         left: 0;
         width: 100%;
         height: 4px;
-        background: linear-gradient(90deg, #10B981, #34D399);
+        background: linear-gradient(90deg, #06B6D4, #22D3EE);
     }
 
     div[data-testid="stMetricValue"] {
@@ -169,9 +169,9 @@ st.markdown("""
     }
     
     button[data-baseweb="tab"][aria-selected="true"] {
-        color: #059669 !important;
+        color: #0891B2 !important;
         background-color: transparent !important;
-        border-bottom: 3px solid #10B981 !important;
+        border-bottom: 3px solid #06B6D4 !important;
     }
 
     /* 9. Tablas de datos elegantes */
@@ -272,7 +272,7 @@ def leer_config() -> dict:
         "asignacion_comodin": {},
         "transferencias_libres": [],
         "historial_movimientos": [],
-        "passwords": {PASSWORD_DEFAULT_ADMIN: hash_password("admin123")}, # Contraseña inicial por defecto
+        "passwords": {PASSWORD_DEFAULT_ADMIN: hash_password("admin123")}, 
     }
 
     if os.path.exists(CONFIG_FILE):
@@ -703,7 +703,6 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
         idx = ops.index(cur) if cur in ops else 0
 
         with st.container(border=True):
-            # Ampliamos las columnas para hacer espacio a la barra de progreso
             c_a, c_v, c_p, c_o, c_i, c_prog = st.columns([1.5, 1.2, 0.9, 1.8, 0.9, 1.7])
             
             c_a.markdown(f"**{sol}**")
@@ -726,20 +725,14 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
             )
 
             # --- CÁLCULO DE LA BARRA DE PROGRESO DEL ÁREA ---
-            # 1. Sumar lo que va del día actual (usando el valor que se acaba de escribir)
             df_temp = df_dia.copy()
             df_temp.loc[df_temp["row"] == r, "Importe"] = imp
             total_area_dia = df_temp[df_temp["Solicitante"] == sol]["Importe"].sum()
-            
-            # 2. Sumar lo del otro día (Lunes o Jueves)
             total_area_other = df_otro[df_otro["Solicitante"] == sol]["Importe"].sum()
-            
-            # 3. Total semanal del área y porcentaje
             total_area_semana = total_area_dia + total_area_other
             presupuesto_area = presupuestos.get(sol, 1.0)
             pct = min(1.0, total_area_semana / presupuesto_area) if presupuesto_area > 0 else 0.0
             
-            # 4. Renderizar la barra
             if total_area_semana > presupuesto_area:
                 c_prog.progress(1.0, text=f"⚠️ Excedido ({pct*100:.0f}%)")
             else:
@@ -836,12 +829,12 @@ def main():
     cfg = leer_config()
     presupuestos = calcular_presupuesto_efectivo()
 
-    # --- NUEVO HEADER PREMIUM ---
+    # --- HEADER PREMIUM (Azul Pavo) ---
     c1, c2 = st.columns([3.2, 0.8])
     with c1:
         st.markdown("""
         <div style="display: flex; align-items: center; gap: 15px; margin-bottom: 20px;">
-            <div style="background: linear-gradient(135deg, #10B981, #059669); padding: 15px; border-radius: 18px; font-size: 28px; box-shadow: 0 4px 12px rgba(16,185,129,0.3);">⛽</div>
+            <div style="background: linear-gradient(135deg, #06B6D4, #0891B2); padding: 15px; border-radius: 18px; font-size: 28px; box-shadow: 0 4px 12px rgba(6,182,212,0.3);">⛽</div>
             <div>
                 <h1 style="margin: 0; font-size: 2.2rem; line-height: 1.2;">Control de Combustible</h1>
                 <p style="margin: 0; color: #64748B; font-weight: 700; font-size: 0.95rem;">👑 Panel de Administrador · <span style="font-weight:500;">""" + ahora.strftime('%d/%m/%Y %I:%M %p') + """</span></p>
@@ -914,7 +907,7 @@ def main():
             if disp < 0:
                 excedentes += abs(disp)
             
-            pct_uso = min(1.0, st_tot / pe) if pe > 0 else 0.0
+            pct_uso = min(100.0, (st_tot / pe) * 100) if pe > 0 else 0.0
             nombre_corto = sol.split()[0] + " " + sol.split()[1] if len(sol.split()) > 1 else sol
             
             est = ("✅ 100%" if disp == 0 else
@@ -947,7 +940,7 @@ def main():
                     help="Porcentaje del presupuesto ejercido",
                     format="%.0f%%",
                     min_value=0.0,
-                    max_value=1.0,
+                    max_value=100.0,
                 ),
             }
         )
