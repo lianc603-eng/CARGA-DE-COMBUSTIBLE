@@ -2,7 +2,6 @@
 Control de Combustible — H. Ayuntamiento de Campeche
 Refactor: seguridad, persistencia robusta, cache por fecha, confirmaciones,
 validación de importe, shared render lunes/jueves, UI Premium (Azul Pavo).
-Tiempo Real: Sincronización de widgets con el Dashboard.
 """
 import streamlit as st
 import pandas as pd
@@ -382,11 +381,11 @@ def show_flash():
         st.toast(msg, icon=icon)
 
 def get_live_dataframe(df_guardado: pd.DataFrame, dia: str) -> pd.DataFrame:
-    """Inyecta los valores actuales de los widgets en el DF para tiempo real."""
     df_live = df_guardado.copy()
+    cnt = st.session_state.get("reset_counter", 0)
     for idx, row in df_live.iterrows():
         r = int(row["row"])
-        widget_key = f"imp_{dia}_{r}"
+        widget_key = f"imp_{dia}_{r}_{cnt}"
         if widget_key in st.session_state:
             df_live.loc[idx, "Importe"] = st.session_state[widget_key]
     return df_live
@@ -689,6 +688,8 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
     st.markdown(titulo)
     st.caption("Selecciona operador y captura importe. Las barras muestran el consumo TOTAL del área.")
 
+    cnt = st.session_state.get("reset_counter", 0)
+
     # 1. PRECALCULAR TOTALES REALES POR ÁREA
     live_totals = {}
     for sol in df_dia["Solicitante"].unique():
@@ -700,7 +701,7 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
         r = int(row["row"])
         sol = row["Solicitante"]
         saved_val = float(row["Importe"])
-        widget_key = f"imp_{dia}_{r}"
+        widget_key = f"imp_{dia}_{r}_{cnt}"
         live_val = st.session_state.get(widget_key, saved_val)
         live_totals[sol] = live_totals[sol] - saved_val + live_val
 
@@ -724,9 +725,9 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
             c_p.markdown(f"`{row['Placa']}`")
 
             sel = c_o.selectbox(f"Op {dia} {r}", ops, index=idx,
-                                key=f"op_{dia}_{r}", label_visibility="collapsed")
+                                key=f"op_{dia}_{r}_{cnt}", label_visibility="collapsed")
             if sel == "➕ OTRO (ESCRIBIR NOMBRE)":
-                ext = c_o.text_input(f"Nombre {dia} {r}", key=f"ext_{dia}_{r}",
+                ext = c_o.text_input(f"Nombre {dia} {r}", key=f"ext_{dia}_{r}_{cnt}",
                                      placeholder="NOMBRE COMPLETO")
                 op_final = ext.strip().upper()
             else:
@@ -735,7 +736,7 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
             imp = c_i.number_input(
                 f"Imp {dia} {r}", value=float(row["Importe"]),
                 step=50.0, min_value=0.0, format="%.2f",
-                key=f"imp_{dia}_{r}", label_visibility="collapsed",
+                key=f"imp_{dia}_{r}_{cnt}", label_visibility="collapsed",
             )
 
             # 3. MOSTRAR BARRA USANDO EL TOTAL PRECALCULADO
@@ -765,9 +766,7 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
         with st.spinner("Guardando en Google Sheets…"):
             if enviar_datos_hoja(df_edit, hoja=dia, tipo="solicitado",
                                  f_elab=f_elab, f_prog=f_prog):
-                for r in df_edit["row"].astype(int):
-                    for pfx in ("op", "imp", "ext"):
-                        st.session_state.pop(f"{pfx}_{dia}_{r}", None)
+                st.session_state.reset_counter = st.session_state.get("reset_counter", 0) + 1
                 flash(f"✅ {dia.capitalize()} guardado y sincronizado")
                 st.rerun()
             else:
@@ -787,8 +786,7 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
             df_edit.loc[df_edit["row"] == r_target, ["Operador", "Importe"]] = ["", 0.0]
             if enviar_datos_hoja(df_edit, hoja=dia, tipo="solicitado",
                                  f_elab=f_elab, f_prog=f_prog):
-                for pfx in ("op", "imp", "ext"):
-                    st.session_state.pop(f"{pfx}_{dia}_{r_target}", None)
+                st.session_state.reset_counter = st.session_state.get("reset_counter", 0) + 1
                 flash(f"Carga Fila {r_target} eliminada", "✅")
                 st.rerun()
             else:
@@ -827,6 +825,9 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
 def main():
     if "usuario_logueado" not in st.session_state:
         st.session_state.usuario_logueado = None
+
+    if "reset_counter" not in st.session_state:
+        st.session_state.reset_counter = 0
 
     if st.session_state.usuario_logueado is None or not session_valida():
         login_flow()
@@ -883,9 +884,6 @@ def main():
                     st.rerun()
 
     df_lunes, df_jueves = obtener_datos_dos_hojas()
-
-    # ¡AQUÍ ESTÁ LA MAGIA DEL TIEMPO REAL!
-    # Creamos copias con lo que el usuario tiene tecleado en los inputs
     df_lunes_live = get_live_dataframe(df_lunes, "lunes")
     df_jueves_live = get_live_dataframe(df_jueves, "jueves")
 
@@ -897,7 +895,6 @@ def main():
     # ---- TAB SALDOS ----
     with tab_saldos:
         st.markdown("##### 💵 Balance Semanal")
-        # Usamos las variables _live para que la tabla reaccione al instante
         tl, tj = df_lunes_live["Importe"].sum(), df_jueves_live["Importe"].sum()
         tot = tl + tj
         saldo = PRESUPUESTO_GLOBAL - tot
@@ -912,10 +909,8 @@ def main():
 
         st.write("")
         
-        # --- TABLA MEJORADA CON BARRA DE PROGRESO ---
         filas, saldos_por_area, excedentes = [], {}, 0.0
         for sol, pe in presupuestos.items():
-            # Usamos las variables _live
             sl = df_lunes_live[df_lunes_live["Solicitante"] == sol]["Importe"].sum()
             sj = df_jueves_live[df_jueves_live["Solicitante"] == sol]["Importe"].sum()
             st_tot = sl + sj
@@ -971,7 +966,6 @@ def main():
 
         col1, col2 = st.columns(2)
         
-        # --- PANEL DE COMODÍN ---
         with col1:
             with st.container(border=True):
                 st.markdown(f"🎁 **Bolsa Comodín** (${BOLSA_COMODIN_TOTAL:,.2f})")
@@ -1001,7 +995,6 @@ def main():
                     for k, v in asig.items():
                         st.markdown(f"- {v:,.2f} asignados a **{k}**")
 
-        # --- PANEL DE TRANSFERENCIAS ---
         with col2:
             with st.container(border=True):
                 st.markdown("🤝 **Transferencia entre Áreas**")
@@ -1035,7 +1028,6 @@ def main():
                 else:
                     st.error(f"🔒 **{orig.split()[0]} no tiene saldo disponible** ($0.00). No se pueden realizar transferencias.")
 
-        # --- BITÁCORA ---
         hist = cfg.get("historial_movimientos", [])
         if hist:
             st.write("")
@@ -1061,7 +1053,6 @@ def main():
     with tab_lunes:
         f_elab_l = st.date_input("Elaboración", value=hoy, key="felab_l")
         f_prog_l = st.date_input("Programación", value=default_prog_fecha("lunes", hoy), key="fprog_l")
-        # Pasamos las versiones LIVE para que la barra también esté sincronizada
         render_carga_dia("lunes", df_lunes_live, df_jueves_live, presupuestos, f_elab_l, f_prog_l)
 
     # ---- TAB JUEVES ----
@@ -1070,7 +1061,6 @@ def main():
                 f"**${max(0.0, PRESUPUESTO_GLOBAL - tl):,.2f}**.")
         f_elab_j = st.date_input("Elaboración", value=hoy, key="felab_j")
         f_prog_j = st.date_input("Programación", value=default_prog_fecha("jueves", hoy), key="fprog_j")
-        # Pasamos las versiones LIVE
         render_carga_dia("jueves", df_jueves_live, df_lunes_live, presupuestos, f_elab_j, f_prog_j)
 
     # ---- TAB AUDITORÍA ----
@@ -1162,15 +1152,18 @@ def main():
                 for df_, h in ((df_l, "lunes"), (df_j, "jueves")):
                     ok &= enviar_datos_hoja(df_, h, "solicitado", hoy, hoy)
                     ok &= enviar_datos_hoja(df_, h, "real", hoy, hoy)
-                cfg["asignacion_comodin"] = {}
-                cfg["transferencias_libres"] = []
-                cfg["historial_movimientos"] = []
-                guardar_config(cfg)
+                
                 if ok:
-                    for pfx in ("op", "imp", "ext", "save", "del_sel", "del_conf", "del_btn"):
-                        for k in list(st.session_state.keys()):
-                            if k.startswith(f"{pfx}_"):
-                                st.session_state.pop(k, None)
+                    cfg["asignacion_comodin"] = {}
+                    cfg["transferencias_libres"] = []
+                    cfg["historial_movimientos"] = []
+                    guardar_config(cfg)
+                    
+                    _fetch_remoto.clear()
+                    st.session_state.pop("df_lunes", None)
+                    st.session_state.pop("df_jueves", None)
+                    st.session_state.reset_counter = st.session_state.get("reset_counter", 0) + 1
+                    
                     flash("Sistema reiniciado para la próxima semana", "✅")
                     st.rerun()
                 else:
