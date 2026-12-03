@@ -178,6 +178,7 @@ PRESUPUESTO_GLOBAL = 4300.00
 BOLSA_COMODIN_TOTAL = 350.00
 ZONA = ZoneInfo("America/Merida")
 CONFIG_FILE = "config_sistema.json"
+TOKEN_SECRETO = "Combustible2024!" # <--- DEBE COINCIDIR CON GOOGLE APPS SCRIPT
 
 def _webhook_url() -> str:
     try:
@@ -468,7 +469,9 @@ def _post_retry(payload: dict, retries: int = 3, timeout: int = 12):
 
 def enviar_datos_hoja(df: pd.DataFrame, hoja: str, tipo: str,
                       f_elab: date, f_prog: date, historico_obj: dict | None = None) -> bool:
+    # ¡AQUÍ ESTÁ EL TOKEN QUE FALTABA!
     payload = {
+        "token": TOKEN_SECRETO, # <--- ESTO ES LO QUE GOOGLE NECESITA PARA ACEPTAR EL GUARDADO
         "hoja": hoja, "tipo": tipo, "registros": [],
         "fecha_elaboro": f_elab.strftime("%d/%m/%Y"),
         "fecha_prog": f_prog.strftime("%d/%m/%Y"),
@@ -495,6 +498,7 @@ def enviar_datos_hoja(df: pd.DataFrame, hoja: str, tipo: str,
         ok = False
 
     if ok:
+        _fetch_remoto.clear() # <--- ESTO HACE QUE LA TABLA SE ACTUALICE AL INSTANTE
         key_state = "df_lunes" if hoja == "lunes" else "df_jueves"
         if key_state in st.session_state:
             mem = st.session_state[key_state]
@@ -739,7 +743,6 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
                 key=f"imp_{dia}_{r}_{cnt}", label_visibility="collapsed",
             )
 
-            # 3. MOSTRAR BARRA USANDO EL TOTAL PRECALCULADO
             presupuesto_area = presupuestos.get(sol, 1.0)
             total_area_semana = live_totals[sol]
             pct = min(1.0, total_area_semana / presupuesto_area) if presupuesto_area > 0 else 0.0
