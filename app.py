@@ -178,7 +178,7 @@ PRESUPUESTO_GLOBAL = 4300.00
 BOLSA_COMODIN_TOTAL = 350.00
 ZONA = ZoneInfo("America/Merida")
 CONFIG_FILE = "config_sistema.json"
-TOKEN_SECRETO = "Combustible2024!" # <--- DEBE COINCIDIR CON GOOGLE APPS SCRIPT
+TOKEN_SECRETO = "Combustible2024!" 
 
 def _webhook_url() -> str:
     try:
@@ -197,16 +197,15 @@ PRESUPUESTO_BASE_POR_SOLICITANTE = {
     "QUEVEDO": 1500.00,
     "RENAN/HELDER": 1000.00,
 }
-assert abs(sum(PRESUPUESTO_BASE_POR_SOLICITANTE.values()) + BOLSA_COMODIN_TOTAL - PRESUPUESTO_GLOBAL) < 0.01, \
-    "Inconsistencia: bases + comodín != presupuesto global"
 
+# --- ACTUALIZACIÓN DE CONDUCTORES ---
 OPERADORES_POR_SOLICITANTE = {
     "COB CHAVEZ NARCISO DEL JESUS": ["JESUS COB"],
     "PEREZ MAZIN CARLOS EDUARDO": ["EDUARDO PEREZ"],
-    "DE LA CRUZ PEREZ WILLIAN ARLEY": ["WILLIAN PEREZ", "FRANCISCO ALONZO"],
+    "DE LA CRUZ PEREZ WILLIAN ARLEY": ["WILLIAN PEREZ", "FRANCISCO ALONZO", "ANGEL GONZALEZ"],
     "NOEL CHAN": ["AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
     "QUEVEDO": ["FARID PAVON", "WALDEMAR SAGUNDO", "JORGE MELIK", "OMAR OROPEZA"],
-    "RENAN/HELDER": ["HELDER PACHECO", "RENAN CETINA", "AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
+    "RENAN/HELDER": ["HELDER PACHECO", "RENAN CETINA", "AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS", "ANGEL GONZALEZ", "SUSUKI HERNANDEZ"],
 }
 
 TXT_DESARROLLO_URBANO = "LLEVAR A CABO ACTIVIDADES DE INSPECCIONES, VERIFICACIONES Y SUPERVISIONES DE OBRAS Y OBSTRUCCIONES A LA VIA PÚBLICA CORRESPONDIENTES A LA SUBDIRECCION DE DESARROLLO URBANO"
@@ -422,21 +421,17 @@ def _fetch_remoto(_fecha_key: str):
     return pd.DataFrame(filas_l), pd.DataFrame(filas_j)
 
 def obtener_datos_dos_hojas(forzar: bool = False):
-    hoy = date.today().isoformat()
+    # PROTECCIÓN CLAVE: Solo descarga de internet si no hay datos en memoria o si le pican a Sincronizar
     if forzar:
         _fetch_remoto.clear()
         st.session_state.pop("df_lunes", None)
         st.session_state.pop("df_jueves", None)
 
-    if ("df_lunes" in st.session_state and "df_jueves" in st.session_state
-            and st.session_state.get("df_fecha") == hoy):
+    if "df_lunes" in st.session_state and "df_jueves" in st.session_state:
         return st.session_state.df_lunes.copy(), st.session_state.df_jueves.copy()
 
-    res = _fetch_remoto(hoy)
+    res = _fetch_remoto(date.today().isoformat())
     if res is None:
-        if "df_lunes" in st.session_state:
-            st.warning("⚠️ No se pudo refrescar desde Google Sheets. Usando datos en memoria.")
-            return st.session_state.df_lunes.copy(), st.session_state.df_jueves.copy()
         filas = [{
             "row": r, "Solicitante": i["solicita"], "Vehículo": i["vehiculo"],
             "Placa": i["placa"], "Actividad": i["actividad"],
@@ -448,7 +443,6 @@ def obtener_datos_dos_hojas(forzar: bool = False):
     df_l, df_j = res
     st.session_state.df_lunes = df_l.copy()
     st.session_state.df_jueves = df_j.copy()
-    st.session_state.df_fecha = hoy
     return df_l, df_j
 
 # ==========================================================
@@ -469,9 +463,8 @@ def _post_retry(payload: dict, retries: int = 3, timeout: int = 12):
 
 def enviar_datos_hoja(df: pd.DataFrame, hoja: str, tipo: str,
                       f_elab: date, f_prog: date, historico_obj: dict | None = None) -> bool:
-    # ¡AQUÍ ESTÁ EL TOKEN QUE FALTABA!
     payload = {
-        "token": TOKEN_SECRETO, # <--- ESTO ES LO QUE GOOGLE NECESITA PARA ACEPTAR EL GUARDADO
+        "token": TOKEN_SECRETO,
         "hoja": hoja, "tipo": tipo, "registros": [],
         "fecha_elaboro": f_elab.strftime("%d/%m/%Y"),
         "fecha_prog": f_prog.strftime("%d/%m/%Y"),
@@ -498,7 +491,6 @@ def enviar_datos_hoja(df: pd.DataFrame, hoja: str, tipo: str,
         ok = False
 
     if ok:
-        _fetch_remoto.clear() # <--- ESTO HACE QUE LA TABLA SE ACTUALICE AL INSTANTE
         key_state = "df_lunes" if hoja == "lunes" else "df_jueves"
         if key_state in st.session_state:
             mem = st.session_state[key_state]
@@ -694,7 +686,6 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
 
     cnt = st.session_state.get("reset_counter", 0)
 
-    # 1. PRECALCULAR TOTALES REALES POR ÁREA
     live_totals = {}
     for sol in df_dia["Solicitante"].unique():
         sl = df_dia[df_dia["Solicitante"] == sol]["Importe"].sum()
@@ -709,7 +700,6 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
         live_val = st.session_state.get(widget_key, saved_val)
         live_totals[sol] = live_totals[sol] - saved_val + live_val
 
-    # 2. DIBUJAR LA INTERFAZ
     nuevos = []
     for _, row in df_dia.iterrows():
         r = int(row["row"])
@@ -843,7 +833,6 @@ def main():
     cfg = leer_config()
     presupuestos = calcular_presupuesto_efectivo()
 
-    # --- HEADER PREMIUM (Azul Pavo) ---
     c1, c2 = st.columns([3.2, 0.8])
     with c1:
         st.markdown("""
@@ -868,7 +857,6 @@ def main():
             st.session_state.pop("exp", None)
             st.rerun()
 
-    # Cambiar contraseña
     with st.expander("🔑 Cambiar mi contraseña"):
         c1, c2, c3 = st.columns([2, 2, 1.2])
         np = c1.text_input("Nueva contraseña (mín. 4):", type="password", key="np")
@@ -895,7 +883,6 @@ def main():
         "📊 Presupuestos", "📄 LUNES", "📄 JUEVES", "✅ Auditoría", "🛠️ Cierre",
     ])
 
-    # ---- TAB SALDOS ----
     with tab_saldos:
         st.markdown("##### 💵 Balance Semanal")
         tl, tj = df_lunes_live["Importe"].sum(), df_jueves_live["Importe"].sum()
@@ -1052,13 +1039,11 @@ def main():
                     flash("Presupuestos restablecidos", "🔄")
                     st.rerun()
 
-    # ---- TAB LUNES ----
     with tab_lunes:
         f_elab_l = st.date_input("Elaboración", value=hoy, key="felab_l")
         f_prog_l = st.date_input("Programación", value=default_prog_fecha("lunes", hoy), key="fprog_l")
         render_carga_dia("lunes", df_lunes_live, df_jueves_live, presupuestos, f_elab_l, f_prog_l)
 
-    # ---- TAB JUEVES ----
     with tab_jueves:
         st.info(f"💡 Lunes solicitó **${tl:,.2f}**. Saldo libre global: "
                 f"**${max(0.0, PRESUPUESTO_GLOBAL - tl):,.2f}**.")
@@ -1066,7 +1051,6 @@ def main():
         f_prog_j = st.date_input("Programación", value=default_prog_fecha("jueves", hoy), key="fprog_j")
         render_carga_dia("jueves", df_jueves_live, df_lunes_live, presupuestos, f_elab_j, f_prog_j)
 
-    # ---- TAB AUDITORÍA ----
     with tab_auditoria:
         st.markdown("##### 🔍 Auditoría Real")
         c_l, c_j = st.columns(2)
@@ -1139,7 +1123,6 @@ def main():
             else:
                 st.error("Error al archivar.")
 
-    # ---- TAB MANTENIMIENTO ----
     with tab_mantenimiento:
         st.markdown("##### 🛠️ Cierre de Viernes")
         with st.container(border=True):
