@@ -1,6 +1,6 @@
 """
 Control de Combustible — H. Ayuntamiento de Campeche
-Sincronización Multi-Dispositivo en Tiempo Real + UI Premium (Azul Pavo)
+Streamlit + Google Sheets (Lunes y Jueves independientes, persistencia total)
 """
 import streamlit as st
 import pandas as pd
@@ -18,6 +18,9 @@ import openpyxl
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 from fpdf import FPDF
 
+# ==========================================================
+# LOGGING
+# ==========================================================
 def _setup_logger():
     logger = logging.getLogger("combustible")
     if logger.handlers:
@@ -36,6 +39,9 @@ def _setup_logger():
 log = _setup_logger()
 st.set_page_config(page_title="Control de Combustible", layout="wide", page_icon="⛽")
 
+# ==========================================================
+# ESTILO PREMIUM (AZUL PAVO)
+# ==========================================================
 st.markdown("""
 <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
@@ -44,52 +50,116 @@ st.markdown("""
         background-color: #F8FAFC !important;
         color: #1E293B !important;
     }
-    h1, h2, h3, h4, h5, h6 { font-family: 'Plus Jakarta Sans', sans-serif !important; font-weight: 800 !important; color: #0F172A !important; letter-spacing: -0.5px !important; }
-    p, span, label, .stMarkdown { font-weight: 500 !important; color: #475569 !important; }
-    div[data-testid="stVerticalBlock"] > div[style*="border: 1px solid"] {
-        background: #FFFFFF !important; border: 1px solid #E2E8F0 !important; border-radius: 20px !important;
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.025) !important;
-        padding: 24px !important; margin-bottom: 20px !important; transition: transform 0.2s ease, box-shadow 0.2s ease;
+    h1, h2, h3, h4, h5, h6 {
+        font-family: 'Plus Jakarta Sans', sans-serif !important;
+        font-weight: 800 !important;
+        color: #0F172A !important;
+        letter-spacing: -0.5px !important;
     }
-    div[data-testid="stVerticalBlock"] > div[style*="border: 1px solid"]:hover { box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -4px rgba(0, 0, 0, 0.025) !important; }
+    p, span, label, .stMarkdown {
+        font-weight: 500 !important;
+        color: #475569 !important;
+    }
+    div[data-testid="stVerticalBlock"] > div[style*="border: 1px solid"] {
+        background: #FFFFFF !important;
+        border: 1px solid #E2E8F0 !important;
+        border-radius: 20px !important;
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.025) !important;
+        padding: 24px !important;
+        margin-bottom: 20px !important;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    div[data-testid="stVerticalBlock"] > div[style*="border: 1px solid"]:hover {
+        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -4px rgba(0, 0, 0, 0.025) !important;
+    }
     .stButton > button, div.stFormSubmitButton > button {
-        background: linear-gradient(135deg, #06B6D4 0%, #0891B2 100%) !important; color: #FFFFFF !important; border: none !important;
-        border-radius: 12px !important; font-family: 'Plus Jakarta Sans', sans-serif !important; font-weight: 700 !important;
-        padding: 0.6rem 1.5rem !important; box-shadow: 0 4px 12px rgba(6, 182, 212, 0.25) !important;
-        transition: all 0.3s ease !important; width: 100%;
+        background: linear-gradient(135deg, #06B6D4 0%, #0891B2 100%) !important;
+        color: #FFFFFF !important;
+        border: none !important;
+        border-radius: 12px !important;
+        font-family: 'Plus Jakarta Sans', sans-serif !important;
+        font-weight: 700 !important;
+        padding: 0.6rem 1.5rem !important;
+        box-shadow: 0 4px 12px rgba(6, 182, 212, 0.25) !important;
+        transition: all 0.3s ease !important;
+        width: 100%;
     }
     .stButton > button:hover, div.stFormSubmitButton > button:hover {
-        background: linear-gradient(135deg, #0891B2 0%, #0E7490 100%) !important; box-shadow: 0 6px 16px rgba(6, 182, 212, 0.4) !important; transform: translateY(-2px) !important;
+        background: linear-gradient(135deg, #0891B2 0%, #0E7490 100%) !important;
+        box-shadow: 0 6px 16px rgba(6, 182, 212, 0.4) !important;
+        transform: translateY(-2px) !important;
     }
     input, select, div[data-baseweb="select"] > div {
-        background-color: #F8FAFC !important; border: 1px solid #CBD5E1 !important; border-radius: 10px !important;
-        color: #1E293B !important; font-weight: 600 !important; transition: border-color 0.2s ease;
+        background-color: #F8FAFC !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 10px !important;
+        color: #1E293B !important;
+        font-weight: 600 !important;
+        transition: border-color 0.2s ease;
     }
-    input:focus, div[data-baseweb="select"] > div:focus-within { border-color: #06B6D4 !important; box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.2) !important; }
-    div[data-testid="stMetric"] { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 16px; padding: 16px 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.02); position: relative; overflow: hidden; }
-    div[data-testid="stMetric"]::before { content: ""; position: absolute; top: 0; left: 0; width: 100%; height: 4px; background: linear-gradient(90deg, #06B6D4, #22D3EE); }
-    div[data-testid="stMetricValue"] { font-family: 'Plus Jakarta Sans', sans-serif !important; font-weight: 800 !important; font-size: 2rem !important; color: #0F172A !important; }
-    div[data-testid="stMetricLabel"] { font-weight: 600 !important; color: #64748B !important; text-transform: uppercase; letter-spacing: 0.5px; font-size: 0.85rem !important; }
-    button[data-baseweb="tab"] { font-family: 'Plus Jakarta Sans', sans-serif !important; font-weight: 700 !important; color: #64748B !important; border-radius: 12px 12px 0 0 !important; padding: 10px 20px !important; transition: all 0.2s ease; }
-    button[data-baseweb="tab"][aria-selected="true"] { color: #0891B2 !important; background-color: transparent !important; border-bottom: 3px solid #06B6D4 !important; }
-    div[data-testid="stDataFrame"] { border-radius: 12px; border: 1px solid #E2E8F0; overflow: hidden; }
+    input:focus, div[data-baseweb="select"] > div:focus-within {
+        border-color: #06B6D4 !important;
+        box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.2) !important;
+    }
+    div[data-testid="stMetric"] {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 16px;
+        padding: 16px 20px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.02);
+        position: relative;
+        overflow: hidden;
+    }
+    div[data-testid="stMetric"]::before {
+        content: "";
+        position: absolute;
+        top: 0; left: 0; width: 100%; height: 4px;
+        background: linear-gradient(90deg, #06B6D4, #22D3EE);
+    }
+    div[data-testid="stMetricValue"] {
+        font-family: 'Plus Jakarta Sans', sans-serif !important;
+        font-weight: 800 !important;
+        font-size: 2rem !important;
+        color: #0F172A !important;
+    }
+    div[data-testid="stMetricLabel"] {
+        font-weight: 600 !important;
+        color: #64748B !important;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        font-size: 0.85rem !important;
+    }
+    button[data-baseweb="tab"] {
+        font-family: 'Plus Jakarta Sans', sans-serif !important;
+        font-weight: 700 !important;
+        color: #64748B !important;
+        border-radius: 12px 12px 0 0 !important;
+        padding: 10px 20px !important;
+        transition: all 0.2s ease;
+    }
+    button[data-baseweb="tab"][aria-selected="true"] {
+        color: #0891B2 !important;
+        background-color: transparent !important;
+        border-bottom: 3px solid #06B6D4 !important;
+    }
+    div[data-testid="stDataFrame"] {
+        border-radius: 12px;
+        border: 1px solid #E2E8F0;
+        overflow: hidden;
+    }
 </style>
 """, unsafe_allow_html=True)
 
+# ==========================================================
+# CONFIGURACIÓN (URL CONFIRMADA)
+# ==========================================================
 PRESUPUESTO_GLOBAL = 4300.00
 BOLSA_COMODIN_TOTAL = 350.00
 ZONA = ZoneInfo("America/Merida")
 CONFIG_FILE = "config_sistema.json"
 TOKEN_SECRETO = "Combustible2024!"
 
-def _webhook_url() -> str:
-    try:
-        return st.secrets["WEBHOOK_URL"]
-    except (KeyError, FileNotFoundError):
-        return os.environ.get(
-            "WEBHOOK_URL",
-            "https://script.google.com/macros/s/AKfycbzOjgha2Zjyog01t6LmA_R--EB4Ecqv2ifO_i2YJbLRLbXGShbu5uzFVi85FUTGplM8/exec"
-        )
+WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbzOjgha2Zjyog01t6LmA_R--EB4Ecqv2ifO_i2YJbLRLbXGShbu5uzFVi85FUTGplM8/exec"
 
 PRESUPUESTO_BASE_POR_SOLICITANTE = {
     "COB CHAVEZ NARCISO DEL JESUS": 200.00,
@@ -100,13 +170,26 @@ PRESUPUESTO_BASE_POR_SOLICITANTE = {
     "RENAN/HELDER": 1000.00,
 }
 
-OPERADORES_POR_SOLICITANTE = {
-    "COB CHAVEZ NARCISO DEL JESUS": ["JESUS COB", "FRANCISCO ALONZO"],
-    "PEREZ MAZIN CARLOS EDUARDO": ["EDUARDO PEREZ"],
-    "DE LA CRUZ PEREZ WILLIAN ARLEY": ["WILLIAN PEREZ", "FRANCISCO ALONZO", "ANGEL GONZALEZ"],
-    "NOEL CHAN": ["AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
-    "QUEVEDO": ["FARID PAVON", "WALDEMAR SAGUNDO", "JORGE MELIK", "OMAR OROPEZA"],
-    "RENAN/HELDER": ["HELDER PACHECO", "RENAN CETINA", "AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS", "ANGEL GONZALEZ", "SUSUKI HERNANDEZ", "JUAN POTENCIANO"],
+# Conductores por fila (según tus indicaciones)
+OPERADORES_POR_ROW = {
+    12: ["JESUS COB", "FRANCISCO ALONZO"],  # 85GWU7
+    13: ["EDUARDO PEREZ"],                  # 86GWU7
+    14: ["WILLIAN PEREZ", "FRANCISCO ALONZO", "ANGEL GONZALEZ"],  # 86GWU8
+    15: ["JESUS COB", "FRANCISCO ALONZO"],  # 87GWU8
+    16: ["AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
+    17: ["AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
+    18: ["AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
+    19: ["AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
+    20: ["AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
+    21: ["AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
+    22: ["AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
+    23: [
+        "HELDER PACHECO", "RENAN CETINA",
+        "AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE",
+        "LUIS CAHUICH", "FRANCISCO CONTRERAS",
+        "ANGEL GONZALEZ", "SUSUKI HERNANDEZ", "JUAN POTENCIANO"
+    ],  # JETTA
+    24: ["FARID PAVON", "WALDEMAR SAGUNDO", "JORGE MELIK", "OMAR OROPEZA"],
 }
 
 TXT_DESARROLLO_URBANO = "LLEVAR A CABO ACTIVIDADES DE INSPECCIONES, VERIFICACIONES Y SUPERVISIONES DE OBRAS Y OBSTRUCCIONES A LA VIA PÚBLICA CORRESPONDIENTES A LA SUBDIRECCION DE DESARROLLO URBANO"
@@ -124,14 +207,18 @@ MAPEO_SOLICITANTES = {
     19: {"solicita": "NOEL CHAN", "vehiculo": "MOTO SUSUKI", "placa": "89GWU8", "actividad": TXT_MEDIO_AMBIENTE},
     20: {"solicita": "NOEL CHAN", "vehiculo": "MOTO DINAMO", "placa": "90GWU7", "actividad": TXT_MEDIO_AMBIENTE},
     21: {"solicita": "NOEL CHAN", "vehiculo": "MOTO HONDA", "placa": "90GWU8", "actividad": TXT_MEDIO_AMBIENTE},
+    22: {"solicita": "NOEL CHAN", "vehiculo": "MOTO SUSUKI", "placa": "91GWU7", "actividad": TXT_MEDIO_AMBIENTE},
     23: {"solicita": "RENAN/HELDER", "vehiculo": "AUTOMOVIL JETTA", "placa": "DFT565C", "actividad": TXT_DESARROLLO_URBANO},
     24: {"solicita": "QUEVEDO", "vehiculo": "CAMIONETA RAM 701", "placa": "CN2633B", "actividad": TXT_RAM_AMBIENTAL},
 }
 
 MAPA_DIA_CARGA = {"Lunes": "MARTES", "Jueves": "VIERNES"}
 PASSWORD_DEFAULT_ADMIN = "LIAN"
-SESSION_TTL_MIN = 60
+SESSION_TTL_MIN = 120
 
+# ==========================================================
+# AUTENTICACIÓN Y CONFIG
+# ==========================================================
 def hash_password(password: str) -> str:
     salt = os.urandom(16)
     pwd_hash = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 200_000)
@@ -143,8 +230,7 @@ def verify_password(password: str, stored: str) -> bool:
         salt = bytes.fromhex(salt_hex)
         pwd_hash = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 200_000)
         return pwd_hash.hex() == hash_hex
-    except Exception as e:
-        log.warning(f"verify_password fallo: {e}")
+    except Exception:
         return False
 
 def leer_config() -> dict:
@@ -175,48 +261,27 @@ def leer_config() -> dict:
 
     st.session_state.config_memoria = cfg
     if migrated:
-        _persistir_config(cfg)
+        guardar_config(cfg)
     return cfg
 
-def _persistir_config(cfg: dict) -> bool:
+def guardar_config(cfg: dict) -> bool:
     st.session_state.config_memoria = cfg
     try:
         with open(CONFIG_FILE, "w") as f:
             json.dump(cfg, f)
     except Exception as e:
-        log.error(f"No se pudo persistir config local: {e}")
+        log.warning(f"No se pudo guardar config local: {e}")
 
-    # Sincronizar también en Google Sheets para compartir en todos los dispositivos
     try:
         requests.post(
-            _webhook_url(),
+            WEBHOOK_URL,
             json={"token": TOKEN_SECRETO, "hoja": "config", "config": cfg},
-            timeout=8,
+            timeout=10,
             allow_redirects=True
         )
     except Exception as e:
         log.warning(f"No se pudo sincronizar config en Google Sheets: {e}")
     return True
-
-def guardar_config(cfg: dict) -> bool:
-    return _persistir_config(cfg)
-
-def sincronizar_config_remota():
-    """Trae la configuración (contraseña, comodines, traspasos) desde Google Sheets al abrir en cualquier dispositivo."""
-    try:
-        r = requests.get(_webhook_url(), params={"_": time_module.time()}, timeout=6, allow_redirects=True)
-        r.raise_for_status()
-        data = r.json()
-        cfg_rem = data.get("config")
-        if cfg_rem and isinstance(cfg_rem, dict):
-            st.session_state.config_memoria = cfg_rem
-            try:
-                with open(CONFIG_FILE, "w") as f:
-                    json.dump(cfg_rem, f)
-            except Exception:
-                pass
-    except Exception as e:
-        log.warning(f"No se pudo sincronizar config remota: {e}")
 
 def calcular_presupuesto_efectivo() -> dict:
     cfg = leer_config()
@@ -239,11 +304,17 @@ def verificar_bloqueo_descarga(df_1: pd.DataFrame, df_2: pd.DataFrame, presupues
         tot = g1 + g2
         if tot > max_p + 0.001:
             bloqueado = True
-            msgs.append(f"• **{sol}**: acumulado **${tot:,.2f}** vs autorizado **${max_p:,.2f}** (excedido ${tot - max_p:,.2f}).")
+            msgs.append(
+                f"• **{sol}**: acumulado **${tot:,.2f}** vs autorizado **${max_p:,.2f}** "
+                f"(excedido ${tot - max_p:,.2f})."
+            )
     tot_global = df_1["Importe"].sum() + df_2["Importe"].sum()
     if tot_global > PRESUPUESTO_GLOBAL + 0.001:
         bloqueado = True
-        msgs.append(f"• **Global**: **${tot_global:,.2f}** excede **${PRESUPUESTO_GLOBAL:,.2f}** por **${tot_global - PRESUPUESTO_GLOBAL:,.2f}**.")
+        msgs.append(
+            f"• **Global**: **${tot_global:,.2f}** excede **${PRESUPUESTO_GLOBAL:,.2f}** "
+            f"por **${tot_global - PRESUPUESTO_GLOBAL:,.2f}**."
+        )
     return bloqueado, msgs
 
 def validar_importe_por_area(df: pd.DataFrame, presupuestos: dict) -> list[str]:
@@ -255,6 +326,9 @@ def validar_importe_por_area(df: pd.DataFrame, presupuestos: dict) -> list[str]:
             avisos.append(f"⚠️ **{sol}**: cargó **${tot:,.2f}** vs autorizado **${max_p:,.2f}**.")
     return avisos
 
+# ==========================================================
+# UTILIDADES
+# ==========================================================
 def limpiar_texto_operador(val) -> str:
     if val is None or (isinstance(val, float) and pd.isna(val)):
         return ""
@@ -280,26 +354,40 @@ def show_flash():
         msg, icon = st.session_state.pop("_flash")
         st.toast(msg, icon=icon)
 
+def sincronizar_widgets_dia(dia: str, df_dia: pd.DataFrame):
+    for _, row in df_dia.iterrows():
+        r = int(row["row"])
+        st.session_state[f"op_{dia}_{r}"] = limpiar_texto_operador(row["Operador"])
+        st.session_state[f"imp_{dia}_{r}"] = float(row["Importe"])
+        if st.session_state.get(f"op_{dia}_{r}") != "➕ OTRO (ESCRIBIR NOMBRE)":
+            st.session_state.pop(f"ext_{dia}_{r}", None)
+
 def get_live_dataframe(df_guardado: pd.DataFrame, dia: str) -> pd.DataFrame:
     df_live = df_guardado.copy()
-    cnt = st.session_state.get("reset_counter", 0)
     for idx, row in df_live.iterrows():
         r = int(row["row"])
-        widget_key = f"imp_{dia}_{r}_{cnt}"
+        widget_key = f"imp_{dia}_{r}"
         if widget_key in st.session_state:
-            df_live.loc[idx, "Importe"] = st.session_state[widget_key]
+            df_live.loc[idx, "Importe"] = float(st.session_state[widget_key])
     return df_live
 
-# --- SIN @st.cache_data PARA EVITAR QUE OTROS DISPOSITIVOS VEAN CEROS CACHEADOS ---
+# ==========================================================
+# CONEXIÓN CON GOOGLE SHEETS
+# ==========================================================
 def _fetch_remoto():
     filas_l, filas_j = [], []
     try:
-        r = requests.get(_webhook_url(), params={"_": time_module.time()}, timeout=10, allow_redirects=True)
+        r = requests.get(WEBHOOK_URL, params={"_": time_module.time()}, timeout=15, allow_redirects=True)
         r.raise_for_status()
         data = r.json()
         cfg_rem = data.get("config")
         if cfg_rem and isinstance(cfg_rem, dict):
             st.session_state.config_memoria = cfg_rem
+            try:
+                with open(CONFIG_FILE, "w") as f:
+                    json.dump(cfg_rem, f)
+            except Exception:
+                pass
     except Exception as e:
         log.error(f"Error fetch webhook: {e}")
         return None
@@ -312,23 +400,18 @@ def _fetch_remoto():
         for dict_src, filas in ((dict_l, filas_l), (dict_j, filas_j)):
             it = dict_src.get(rnum, {})
             filas.append({
-                "row": rnum, "Solicitante": info["solicita"], "Vehículo": info["vehiculo"],
-                "Placa": info["placa"], "Actividad": info["actividad"],
+                "row": rnum,
+                "Solicitante": info["solicita"],
+                "Vehículo": info["vehiculo"],
+                "Placa": info["placa"],
+                "Actividad": info["actividad"],
                 "Operador": limpiar_texto_operador(it.get("encargado", "")),
                 "Importe": float(it.get("importe") or 0.0),
                 "Real": float(it.get("real") or 0.0),
             })
     return pd.DataFrame(filas_l), pd.DataFrame(filas_j)
 
-def obtener_datos_dos_hojas(forzar: bool = False):
-    if forzar:
-        st.session_state.pop("df_lunes", None)
-        st.session_state.pop("df_jueves", None)
-        st.session_state.reset_counter = st.session_state.get("reset_counter", 0) + 1
-
-    if "df_lunes" in st.session_state and "df_jueves" in st.session_state:
-        return st.session_state.df_lunes.copy(), st.session_state.df_jueves.copy()
-
+def inicializar_desde_servidor():
     res = _fetch_remoto()
     if res is None:
         filas = [{
@@ -342,12 +425,18 @@ def obtener_datos_dos_hojas(forzar: bool = False):
     df_l, df_j = res
     st.session_state.df_lunes = df_l.copy()
     st.session_state.df_jueves = df_j.copy()
-    return df_l, df_j
+    sincronizar_widgets_dia("lunes", df_l)
+    sincronizar_widgets_dia("jueves", df_j)
+
+def obtener_datos_dos_hojas(forzar: bool = False):
+    if forzar or "df_lunes" not in st.session_state or "df_jueves" not in st.session_state:
+        inicializar_desde_servidor()
+    return st.session_state.df_lunes.copy(), st.session_state.df_jueves.copy()
 
 def _post_retry(payload: dict, retries: int = 3, timeout: int = 15):
     for attempt in range(retries):
         try:
-            r = requests.post(_webhook_url(), json=payload, timeout=timeout, allow_redirects=True)
+            r = requests.post(WEBHOOK_URL, json=payload, timeout=timeout, allow_redirects=True)
             if r.status_code == 200:
                 return r
             log.warning(f"POST HTTP {r.status_code} (intento {attempt + 1}/{retries})")
@@ -358,10 +447,13 @@ def _post_retry(payload: dict, retries: int = 3, timeout: int = 15):
     return None
 
 def enviar_datos_hoja(df: pd.DataFrame, hoja: str, tipo: str,
-                      f_elab: date, f_prog: date, historico_obj: dict | None = None) -> bool:
+                      f_elab: date, f_prog: date,
+                      historico_obj: dict | None = None) -> bool:
     payload = {
         "token": TOKEN_SECRETO,
-        "hoja": hoja, "tipo": tipo, "registros": [],
+        "hoja": hoja,
+        "tipo": tipo,
+        "registros": [],
         "fecha_elaboro": f_elab.strftime("%d/%m/%Y"),
         "fecha_prog": f_prog.strftime("%d/%m/%Y"),
     }
@@ -378,7 +470,6 @@ def enviar_datos_hoja(df: pd.DataFrame, hoja: str, tipo: str,
 
     res = _post_retry(payload)
     if res is None:
-        log.error(f"Guardado fallido hoja={hoja} tipo={tipo}")
         return False
 
     try:
@@ -388,8 +479,8 @@ def enviar_datos_hoja(df: pd.DataFrame, hoja: str, tipo: str,
 
     if ok:
         key_state = "df_lunes" if hoja == "lunes" else "df_jueves"
-        if key_state in st.session_state:
-            mem = st.session_state[key_state]
+        mem = st.session_state.get(key_state)
+        if mem is not None:
             for _, r_env in df.iterrows():
                 mask = mem["row"] == int(r_env["row"])
                 if tipo == "solicitado":
@@ -398,12 +489,14 @@ def enviar_datos_hoja(df: pd.DataFrame, hoja: str, tipo: str,
                 else:
                     mem.loc[mask, "Real"] = r_env["Real"]
             st.session_state[key_state] = mem
-    else:
-        log.error(f"Webhook respondió sin success: hoja={hoja} tipo={tipo}")
     return ok
 
+# ==========================================================
+# EXCEL / PDF
+# ==========================================================
 @st.cache_data(ttl=300, show_spinner=False)
-def generar_excel_oficial_formato(df_datos: pd.DataFrame, dia_nombre: str, f_elab: date, f_prog: date) -> bytes:
+def generar_excel_oficial_formato(df_datos: pd.DataFrame, dia_nombre: str,
+                                  f_elab: date, f_prog: date) -> bytes:
     output = io.BytesIO()
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -415,7 +508,7 @@ def generar_excel_oficial_formato(df_datos: pd.DataFrame, dia_nombre: str, f_ela
     f_hdr = Font(name="Calibri", size=9, bold=True, color="FFFFFF")
     f_bold = Font(name="Calibri", size=9, bold=True)
     f_dat = Font(name="Calibri", size=8)
-    fill = PatternFill(start_color="366092", end_color="366092", fill_type="solid")
+    fill = PatternFill(start_color="0891B2", end_color="0891B2", fill_type="solid")
     bd = Border(*(Side(style="thin", color="000000"),) * 4)
 
     ws["D2"] = "H. AYUNTAMIENTO DE CAMPECHE"; ws["D2"].font = f_tit
@@ -446,11 +539,17 @@ def generar_excel_oficial_formato(df_datos: pd.DataFrame, dia_nombre: str, f_ela
         fila = df_datos[df_datos["row"] == rnum]
         if not fila.empty:
             it = fila.iloc[0]
-            op, veh, plc = str(it["Operador"]).strip(), str(it["Vehículo"]).strip(), str(it["Placa"]).strip()
-            imp, act = float(it["Importe"]), str(it["Actividad"]).strip()
+            op = str(it["Operador"]).strip()
+            veh = str(it["Vehículo"]).strip()
+            plc = str(it["Placa"]).strip()
+            imp = float(it["Importe"])
+            act = str(it["Actividad"]).strip()
         else:
-            op, veh, plc = "", info["vehiculo"], info["placa"]
-            imp, act = 0.0, info["actividad"]
+            op = ""
+            veh = info["vehiculo"]
+            plc = info["placa"]
+            imp = 0.0
+            act = info["actividad"]
 
         ws.cell(row=rnum, column=2, value=op).alignment = Alignment(horizontal="left", vertical="center")
         ws.cell(row=rnum, column=3, value=veh).alignment = Alignment(horizontal="left", vertical="center")
@@ -469,7 +568,9 @@ def generar_excel_oficial_formato(df_datos: pd.DataFrame, dia_nombre: str, f_ela
         if imp == 0.0:
             ws.row_dimensions[rnum].hidden = True
 
-    c = ws.cell(row=25, column=6, value="TOTAL"); c.font = f_bold; c.border = bd
+    c = ws.cell(row=25, column=6, value="TOTAL")
+    c.font = f_bold
+    c.border = bd
     c.alignment = Alignment(horizontal="right", vertical="center")
     c = ws.cell(row=25, column=7, value="=SUM(G12:G24)")
     c.font, c.number_format, c.border = f_bold, "$#,##0.00", bd
@@ -484,7 +585,8 @@ def generar_excel_oficial_formato(df_datos: pd.DataFrame, dia_nombre: str, f_ela
     return output.getvalue()
 
 @st.cache_data(ttl=300, show_spinner=False)
-def generar_pdf_oficial(df_cargas: pd.DataFrame, dia_nombre: str, f_elab: date, f_prog: date) -> bytes:
+def generar_pdf_oficial(df_cargas: pd.DataFrame, dia_nombre: str,
+                        f_elab: date, f_prog: date) -> bytes:
     pdf = FPDF(orientation="L", unit="mm", format="A4")
     pdf.set_auto_page_break(auto=True, margin=15)
     pdf.add_page()
@@ -503,7 +605,11 @@ def generar_pdf_oficial(df_cargas: pd.DataFrame, dia_nombre: str, f_elab: date, 
     pdf.ln(4)
 
     widths = (45, 32, 18, 18, 22, 16, 117)
-    with pdf.table(col_widths=widths, text_align=("LEFT", "LEFT", "CENTER", "CENTER", "RIGHT", "CENTER", "LEFT"), line_height=4.5) as table:
+    with pdf.table(
+        col_widths=widths,
+        text_align=("LEFT", "LEFT", "CENTER", "CENTER", "RIGHT", "CENTER", "LEFT"),
+        line_height=4.5
+    ) as table:
         pdf.set_font("Helvetica", "B", 8)
         hr = table.row()
         for h in ["NOMBRE DEL ENCARGADO", "VEHICULO", "PLACA", "REGIMEN", "IMPORTE", "TIPO", "ACTIVIDAD"]:
@@ -527,6 +633,9 @@ def generar_pdf_oficial(df_cargas: pd.DataFrame, dia_nombre: str, f_elab: date, 
         tr.cell("", colspan=2)
     return bytes(pdf.output())
 
+# ==========================================================
+# LOGIN
+# ==========================================================
 def session_valida() -> bool:
     exp = st.session_state.get("exp")
     if not exp or datetime.now(ZONA) > exp:
@@ -548,10 +657,12 @@ def login_flow():
             pwd = st.text_input("Contraseña", type="password")
             if st.form_submit_button("Entrar", use_container_width=True):
                 if st.session_state.intentos_login >= 5:
-                    st.error("🚫 Demasiados intentos fallidos. Recarga la página o espera.")
+                    st.error("🚫 Demasiados intentos fallidos. Recarga la página.")
                     st.stop()
                 stored = leer_config().get("passwords", {}).get(PASSWORD_DEFAULT_ADMIN, "")
-                if stored and verify_password(pwd, stored):
+                if not stored:
+                    stored = hash_password("admin123")
+                if verify_password(pwd, stored):
                     st.session_state.usuario_logueado = PASSWORD_DEFAULT_ADMIN
                     st.session_state.exp = datetime.now(ZONA) + timedelta(minutes=SESSION_TTL_MIN)
                     st.session_state.intentos_login = 0
@@ -561,14 +672,16 @@ def login_flow():
                     time_module.sleep(0.8)
                     st.error("Contraseña incorrecta.")
 
+# ==========================================================
+# RENDER CARGA LUNES / JUEVES (INDEPENDIENTES)
+# ==========================================================
 def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
                      presupuestos: dict, f_elab: date, f_prog: date) -> pd.DataFrame:
     titulo = f"##### 🚗 Solicitud Oficial de Carga del {dia.upper()} (Carga: {MAPA_DIA_CARGA.get(dia.capitalize(), dia.upper())})"
     st.markdown(titulo)
-    st.caption("Selecciona operador y captura importe. Las barras muestran el consumo TOTAL del área.")
+    st.caption("Selecciona operador y captura importe. Lo guardado permanece hasta que tú lo vacíes en Cierre.")
 
-    cnt = st.session_state.get("reset_counter", 0)
-
+    # Totales en vivo del área (día actual + otro día)
     live_totals = {}
     for sol in df_dia["Solicitante"].unique():
         sl = df_dia[df_dia["Solicitante"] == sol]["Importe"].sum()
@@ -579,16 +692,16 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
         r = int(row["row"])
         sol = row["Solicitante"]
         saved_val = float(row["Importe"])
-        widget_key = f"imp_{dia}_{r}_{cnt}"
-        live_val = st.session_state.get(widget_key, saved_val)
+        widget_key = f"imp_{dia}_{r}"
+        live_val = float(st.session_state.get(widget_key, saved_val))
         live_totals[sol] = live_totals[sol] - saved_val + live_val
 
     nuevos = []
     for _, row in df_dia.iterrows():
         r = int(row["row"])
         sol = row["Solicitante"]
-        ops = [""] + OPERADORES_POR_SOLICITANTE.get(sol, [])
-        cur = limpiar_texto_operador(row["Operador"])
+        ops = [""] + OPERADORES_POR_ROW.get(r, [])
+        cur = limpiar_texto_operador(st.session_state.get(f"op_{dia}_{r}", row["Operador"]))
         if cur and cur not in ops:
             ops.append(cur)
         ops.append("➕ OTRO (ESCRIBIR NOMBRE)")
@@ -600,9 +713,15 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
             c_v.write(row["Vehículo"])
             c_p.markdown(f"`{row['Placa']}`")
 
-            sel = c_o.selectbox(f"Op {dia} {r}", ops, index=idx, key=f"op_{dia}_{r}_{cnt}", label_visibility="collapsed")
+            sel = c_o.selectbox(
+                f"Op {dia} {r}", ops, index=idx,
+                key=f"op_{dia}_{r}", label_visibility="collapsed"
+            )
             if sel == "➕ OTRO (ESCRIBIR NOMBRE)":
-                ext = c_o.text_input(f"Nombre {dia} {r}", key=f"ext_{dia}_{r}_{cnt}", placeholder="NOMBRE COMPLETO")
+                ext = c_o.text_input(
+                    f"Nombre {dia} {r}", key=f"ext_{dia}_{r}",
+                    placeholder="NOMBRE COMPLETO"
+                )
                 op_final = ext.strip().upper()
             else:
                 op_final = sel
@@ -610,7 +729,7 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
             imp = c_i.number_input(
                 f"Imp {dia} {r}", value=float(row["Importe"]),
                 step=50.0, min_value=0.0, format="%.2f",
-                key=f"imp_{dia}_{r}_{cnt}", label_visibility="collapsed",
+                key=f"imp_{dia}_{r}", label_visibility="collapsed",
             )
 
             presupuesto_area = presupuestos.get(sol, 1.0)
@@ -624,9 +743,14 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
             c_prog.caption(f"Semana: ${total_area_semana:,.0f} / ${presupuesto_area:,.0f}")
 
         nuevos.append({
-            "row": r, "Solicitante": sol, "Vehículo": row["Vehículo"],
-            "Placa": row["Placa"], "Actividad": row["Actividad"],
-            "Operador": op_final, "Importe": imp, "Real": row["Real"],
+            "row": r,
+            "Solicitante": sol,
+            "Vehículo": row["Vehículo"],
+            "Placa": row["Placa"],
+            "Actividad": row["Actividad"],
+            "Operador": op_final,
+            "Importe": imp,
+            "Real": row["Real"],
         })
 
     df_edit = pd.DataFrame(nuevos)
@@ -634,34 +758,43 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
     for aviso in validar_importe_por_area(df_edit, presupuestos):
         st.warning(aviso)
 
-    if st.button(f"💾 Guardar {dia.upper()} en Google Sheets", type="primary", use_container_width=True, key=f"save_{dia}"):
+    if st.button(f"💾 Guardar {dia.upper()} en Google Sheets", type="primary",
+                 use_container_width=True, key=f"save_{dia}"):
         with st.spinner("Guardando en Google Sheets…"):
-            if enviar_datos_hoja(df_edit, hoja=dia, tipo="solicitado", f_elab=f_elab, f_prog=f_prog):
-                st.session_state.reset_counter = st.session_state.get("reset_counter", 0) + 1
-                flash(f"✅ {dia.capitalize()} guardado y sincronizado")
+            if enviar_datos_hoja(df_edit, hoja=dia, tipo="solicitado",
+                                 f_elab=f_elab, f_prog=f_prog):
+                sincronizar_widgets_dia(dia, df_edit)
+                flash(f"✅ {dia.capitalize()} guardado en Google Sheets")
                 st.rerun()
             else:
-                st.error("❌ Error al guardar en Google Sheets. Revisa los logs.")
+                st.error("❌ Error al guardar en Google Sheets. Revisa la URL /exec y Apps Script.")
 
-    with st.expander(f"🗑️ Quitar carga del {dia.upper()}"):
-        opciones = [f"Fila {r} - {i['solicita']} ({i['vehiculo']} {i['placa']})" for r, i in sorted(MAPEO_SOLICITANTES.items())]
+    with st.expander(f"🗑️ Quitar carga específica del {dia.upper()}"):
+        opciones = [
+            f"Fila {r} - {i['solicita']} ({i['vehiculo']} {i['placa']})"
+            for r, i in sorted(MAPEO_SOLICITANTES.items())
+        ]
         sel_del = st.selectbox(f"Vehículo a eliminar ({dia}):", opciones, key=f"del_sel_{dia}")
-        confirmar = st.checkbox("⚠️ Confirmo eliminar esta carga (reintegra presupuesto)", key=f"del_conf_{dia}")
-        if st.button(f"❌ Eliminar carga {dia.upper()}", key=f"del_btn_{dia}", use_container_width=True, disabled=not confirmar):
+        confirmar = st.checkbox("⚠️ Confirmo eliminar esta carga", key=f"del_conf_{dia}")
+        if st.button(f"❌ Eliminar carga {dia.upper()}", key=f"del_btn_{dia}",
+                     use_container_width=True, disabled=not confirmar):
             r_target = int(sel_del.split(" - ")[0].replace("Fila ", ""))
             df_edit.loc[df_edit["row"] == r_target, ["Operador", "Importe"]] = ["", 0.0]
-            if enviar_datos_hoja(df_edit, hoja=dia, tipo="solicitado", f_elab=f_elab, f_prog=f_prog):
-                st.session_state.reset_counter = st.session_state.get("reset_counter", 0) + 1
+            if enviar_datos_hoja(df_edit, hoja=dia, tipo="solicitado",
+                                 f_elab=f_elab, f_prog=f_prog):
+                st.session_state[f"op_{dia}_{r_target}"] = ""
+                st.session_state[f"imp_{dia}_{r_target}"] = 0.0
                 flash(f"Carga Fila {r_target} eliminada", "✅")
                 st.rerun()
             else:
-                st.error("❌ No se pudo eliminar en Google Sheets.")
+                st.error("❌ No se pudo eliminar.")
 
     st.markdown("---")
     bloqueado, detalles = verificar_bloqueo_descarga(df_edit, df_otro, presupuestos)
     if bloqueado:
         st.error("⛔ **DESCARGA BLOQUEADA POR EXCEDENTE**")
-        st.warning("Revisa:\n" + "\n".join(detalles) + "\n\n💡 *Asigna comodín o transfiere presupuesto en la Pestaña 1.*")
+        st.warning("Revisa:\n" + "\n".join(detalles) +
+                   "\n\n💡 *Asigna comodín o transfiere presupuesto en la Pestaña 1.*")
     else:
         st.success("✅ Presupuestos en orden. Formatos listos para descarga.")
 
@@ -674,21 +807,26 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
 
     c1, c2 = st.columns(2)
     with c1:
-        st.download_button(f"📥 Descargar Excel ({nombre_x})", excel_bytes, file_name=nombre_x, mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True, disabled=bloqueado)
+        st.download_button(
+            f"📥 Descargar Excel ({nombre_x})", excel_bytes,
+            file_name=nombre_x,
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True, disabled=bloqueado
+        )
     with c2:
-        st.download_button(f"📄 Descargar PDF ({nombre_p})", pdf_bytes, file_name=nombre_p, mime="application/pdf", use_container_width=True, disabled=bloqueado)
+        st.download_button(
+            f"📄 Descargar PDF ({nombre_p})", pdf_bytes,
+            file_name=nombre_p, mime="application/pdf",
+            use_container_width=True, disabled=bloqueado
+        )
     return df_edit
 
+# ==========================================================
+# FLUJO PRINCIPAL
+# ==========================================================
 def main():
     if "usuario_logueado" not in st.session_state:
         st.session_state.usuario_logueado = None
-    if "reset_counter" not in st.session_state:
-        st.session_state.reset_counter = 0
-
-    # Sincronizar configuración (contraseñas/comodines) desde la nube en cada apertura
-    if "config_synced_once" not in st.session_state:
-        sincronizar_config_remota()
-        st.session_state.config_synced_once = True
 
     if st.session_state.usuario_logueado is None or not session_valida():
         login_flow()
@@ -698,8 +836,7 @@ def main():
     ahora = datetime.now(ZONA)
     hoy = date.today()
 
-    # Primero obtener datos y config remota, luego calcular presupuestos
-    df_lunes, df_jueves = obtener_datos_dos_hojas()
+    df_lunes, df_jueves = obtener_datos_dos_hojas(forzar=False)
     cfg = leer_config()
     presupuestos = calcular_presupuesto_efectivo()
 
@@ -719,9 +856,8 @@ def main():
         st.write("")
         st.write("")
         if st.button("🔄 Sincronizar", use_container_width=True):
-            sincronizar_config_remota()
             obtener_datos_dos_hojas(forzar=True)
-            flash("Datos sincronizados con Google Sheets", "✅")
+            flash("Datos sincronizados desde Google Sheets", "✅")
             st.rerun()
         if st.button("🚪 Salir", use_container_width=True):
             st.session_state.usuario_logueado = None
@@ -763,7 +899,9 @@ def main():
         c1.metric("Presupuesto Global", f"${PRESUPUESTO_GLOBAL:,.2f}", help="Tope total de la semana")
         c2.metric("Solicitado Lunes", f"${tl:,.2f}")
         c3.metric("Solicitado Jueves", f"${tj:,.2f}")
-        c4.metric("Saldo Libre", f"${saldo:,.2f}", delta="Restante" if saldo >= 0 else "Excedido", delta_color="normal" if saldo >= 0 else "inverse")
+        c4.metric("Saldo Libre", f"${saldo:,.2f}",
+                  delta="Restante" if saldo >= 0 else "Excedido",
+                  delta_color="normal" if saldo >= 0 else "inverse")
 
         st.write("")
 
@@ -779,12 +917,19 @@ def main():
 
             pct_uso = min(100.0, (st_tot / pe) * 100) if pe > 0 else 0.0
             nombre_corto = sol.split()[0] + " " + sol.split()[1] if len(sol.split()) > 1 else sol
-
-            est = ("✅ 100%" if disp == 0 else "⚠️ Excedido" if disp < 0 else "🟢 Con Saldo" if st_tot > 0 else "⚪ Sin Carga")
+            est = ("✅ 100%" if disp == 0 else
+                   "⚠️ Excedido" if disp < 0 else
+                   "🟢 Con Saldo" if st_tot > 0 else "⚪ Sin Carga")
 
             filas.append({
-                "Área": nombre_corto, "Autorizado": pe, "Lunes": sl, "Jueves": sj,
-                "Total Solicitado": st_tot, "Saldo": disp, "Uso": pct_uso, "Estatus": est,
+                "Área": nombre_corto,
+                "Autorizado": pe,
+                "Lunes": sl,
+                "Jueves": sj,
+                "Total Solicitado": st_tot,
+                "Saldo": disp,
+                "Uso": pct_uso,
+                "Estatus": est,
             })
 
         st.dataframe(
@@ -795,7 +940,13 @@ def main():
                 "Jueves": st.column_config.NumberColumn(format="$%.2f"),
                 "Total Solicitado": st.column_config.NumberColumn(format="$%.2f"),
                 "Saldo": st.column_config.NumberColumn(format="$%.2f"),
-                "Uso": st.column_config.ProgressColumn("Consumo Presupuesto", help="Porcentaje del presupuesto ejercido", format="%.0f%%", min_value=0.0, max_value=100.0),
+                "Uso": st.column_config.ProgressColumn(
+                    "Consumo Presupuesto",
+                    help="Porcentaje del presupuesto ejercido",
+                    format="%.0f%%",
+                    min_value=0.0,
+                    max_value=100.0,
+                ),
             }
         )
 
@@ -803,7 +954,8 @@ def main():
         st.markdown("##### 🔀 Comodín y Transferencias")
         asig = cfg.get("asignacion_comodin", {})
         comodin_usado = sum(asig.values())
-        comodin_disp = max(0.0, min(BOLSA_COMODIN_TOTAL - comodin_usado, max(0.0, saldo + excedentes)))
+        comodin_disp = max(0.0, min(BOLSA_COMODIN_TOTAL - comodin_usado,
+                                     max(0.0, saldo + excedentes)))
 
         col1, col2 = st.columns(2)
 
@@ -814,14 +966,19 @@ def main():
                     st.info(f"💵 Disponible para asignar: **${comodin_disp:,.2f}**")
                     dest = st.selectbox("Asignar a:", list(PRESUPUESTO_BASE_POR_SOLICITANTE), key="comodin_dest")
                     st.caption(f"Saldo actual de {dest}: `${saldos_por_area.get(dest, 0):,.2f}`")
-                    monto = st.number_input("Monto a asignar $", min_value=0.0, max_value=float(comodin_disp), step=50.0, value=0.0, key="comodin_monto")
+                    monto = st.number_input("Monto a asignar $", min_value=0.0,
+                                            max_value=float(comodin_disp), step=50.0,
+                                            value=0.0, key="comodin_monto")
                     if st.button("➕ Asignar Comodín", use_container_width=True, key="btn_comodin"):
                         if monto > 0:
                             asig[dest] = asig.get(dest, 0.0) + monto
                             cfg["asignacion_comodin"] = asig
                             cfg.setdefault("historial_movimientos", []).append({
                                 "fecha": ahora.strftime("%d/%m/%Y %I:%M %p"),
-                                "tipo": "🎁 COMODÍN", "origen": "BOLSA", "destino": dest, "monto": float(monto),
+                                "tipo": "🎁 COMODÍN",
+                                "origen": "BOLSA",
+                                "destino": dest,
+                                "monto": float(monto),
                             })
                             if guardar_config(cfg):
                                 flash(f"Comodín ${monto:,.2f} → {dest}", "✅")
@@ -844,13 +1001,20 @@ def main():
                 s_orig = max(0.0, saldos_por_area.get(orig, 0.0))
                 if s_orig > 0:
                     st.info(f"💵 Saldo disponible en {orig.split()[0]}: **${s_orig:,.2f}**")
-                    monto_t = st.number_input("Monto a transferir $", min_value=0.0, max_value=float(s_orig), step=50.0, value=0.0, key="tr_monto")
+                    monto_t = st.number_input("Monto a transferir $", min_value=0.0,
+                                              max_value=float(s_orig), step=50.0,
+                                              value=0.0, key="tr_monto")
                     if st.button("🔄 Ejecutar Transferencia", use_container_width=True, key="btn_trans"):
                         if monto_t > 0:
-                            cfg.setdefault("transferencias_libres", []).append({"origen": orig, "destino": dest, "monto": float(monto_t)})
+                            cfg.setdefault("transferencias_libres", []).append({
+                                "origen": orig, "destino": dest, "monto": float(monto_t),
+                            })
                             cfg.setdefault("historial_movimientos", []).append({
                                 "fecha": ahora.strftime("%d/%m/%Y %I:%M %p"),
-                                "tipo": "🤝 TRANSFERENCIA", "origen": orig, "destino": dest, "monto": float(monto_t),
+                                "tipo": "🤝 TRANSFERENCIA",
+                                "origen": orig,
+                                "destino": dest,
+                                "monto": float(monto_t),
                             })
                             if guardar_config(cfg):
                                 flash(f"${monto_t:,.2f} transferidos a {dest.split()[0]}", "🤝")
@@ -858,20 +1022,25 @@ def main():
                         else:
                             st.warning("El monto debe ser mayor a $0.")
                 else:
-                    st.error(f"🔒 **{orig.split()[0]} no tiene saldo disponible** ($0.00). No se pueden realizar transferencias.")
+                    st.error(f"🔒 **{orig.split()[0]} no tiene saldo disponible** ($0.00).")
 
         hist = cfg.get("historial_movimientos", [])
         if hist:
             st.write("")
             st.markdown("##### 📜 Bitácora de Movimientos")
-            df_hist = pd.DataFrame(hist).rename(columns={"fecha": "Fecha", "tipo": "Tipo", "origen": "Origen", "destino": "Destino", "monto": "Monto"})
-            st.dataframe(df_hist, use_container_width=True, hide_index=True, column_config={"Monto": st.column_config.NumberColumn(format="$%.2f")})
+            df_hist = pd.DataFrame(hist).rename(columns={
+                "fecha": "Fecha", "tipo": "Tipo", "origen": "Origen",
+                "destino": "Destino", "monto": "Monto"
+            })
+            st.dataframe(df_hist, use_container_width=True, hide_index=True,
+                         column_config={"Monto": st.column_config.NumberColumn(format="$%.2f")})
 
         st.divider()
         with st.expander("⚠️ Zona de Peligro: Resetear Presupuestos"):
-            st.write("Esto borrará todos los comodines, transferencias y la bitácora, devolviendo los montos a su valor Base.")
-            conf_reset = st.checkbox("Confirmo que deseo borrar todos los movimientos", key="conf_reset_saldos")
-            if st.button("🔄 Restablecer a Valores Base", use_container_width=True, disabled=not conf_reset, key="btn_reset_saldos", type="primary"):
+            st.write("Esto borrará comodines, transferencias y bitácora, devolviendo montos base.")
+            conf_reset = st.checkbox("Confirmo borrar todos los movimientos", key="conf_reset_saldos")
+            if st.button("🔄 Restablecer a Valores Base", use_container_width=True,
+                         disabled=not conf_reset, key="btn_reset_saldos", type="primary"):
                 cfg["asignacion_comodin"] = {}
                 cfg["transferencias_libres"] = []
                 cfg["historial_movimientos"] = []
@@ -897,11 +1066,18 @@ def main():
 
         with c_l:
             st.markdown("📋 **LUNES**")
-            df_al = st.data_editor(df_lunes[cols].copy(), use_container_width=True, height=450, disabled=["Vehículo", "Placa", "Importe"],
-                                   column_config={"Importe": st.column_config.NumberColumn("Sol. ($)", format="$%.2f"), "Real": st.column_config.NumberColumn("Real ($)", min_value=0.0, step=50.0, format="$%.2f")},
-                                   hide_index=True, key="aud_l")
+            df_al = st.data_editor(
+                df_lunes[cols].copy(), use_container_width=True, height=450,
+                disabled=["Vehículo", "Placa", "Importe"],
+                column_config={
+                    "Importe": st.column_config.NumberColumn("Sol. ($)", format="$%.2f"),
+                    "Real": st.column_config.NumberColumn("Real ($)", min_value=0.0, step=50.0, format="$%.2f"),
+                },
+                hide_index=True, key="aud_l"
+            )
             if st.button("💾 Guardar Real LUNES", use_container_width=True, key="save_real_l"):
-                df_ = df_lunes.copy(); df_["Real"] = df_al["Real"]
+                df_ = df_lunes.copy()
+                df_["Real"] = df_al["Real"]
                 if enviar_datos_hoja(df_, "lunes", "real", hoy, hoy):
                     flash("Real Lunes guardado", "✅")
                     st.rerun()
@@ -910,11 +1086,18 @@ def main():
 
         with c_j:
             st.markdown("📋 **JUEVES**")
-            df_aj = st.data_editor(df_jueves[cols].copy(), use_container_width=True, height=450, disabled=["Vehículo", "Placa", "Importe"],
-                                   column_config={"Importe": st.column_config.NumberColumn("Sol. ($)", format="$%.2f"), "Real": st.column_config.NumberColumn("Real ($)", min_value=0.0, step=50.0, format="$%.2f")},
-                                   hide_index=True, key="aud_j")
+            df_aj = st.data_editor(
+                df_jueves[cols].copy(), use_container_width=True, height=450,
+                disabled=["Vehículo", "Placa", "Importe"],
+                column_config={
+                    "Importe": st.column_config.NumberColumn("Sol. ($)", format="$%.2f"),
+                    "Real": st.column_config.NumberColumn("Real ($)", min_value=0.0, step=50.0, format="$%.2f"),
+                },
+                hide_index=True, key="aud_j"
+            )
             if st.button("💾 Guardar Real JUEVES", use_container_width=True, key="save_real_j"):
-                df_ = df_jueves.copy(); df_["Real"] = df_aj["Real"]
+                df_ = df_jueves.copy()
+                df_["Real"] = df_aj["Real"]
                 if enviar_datos_hoja(df_, "jueves", "real", hoy, hoy):
                     flash("Real Jueves guardado", "✅")
                     st.rerun()
@@ -930,7 +1113,8 @@ def main():
         c4.metric("Saldo Libre", f"${PRESUPUESTO_GLOBAL - tot_real:,.2f}")
 
         conf_arch = st.checkbox("Confirmo archivar en 'historico'", key="conf_archivar")
-        if st.button("💾 Archivar Balance", type="primary", use_container_width=True, disabled=not conf_arch, key="btn_archivar"):
+        if st.button("💾 Archivar Balance", type="primary", use_container_width=True,
+                     disabled=not conf_arch, key="btn_archivar"):
             detalles = []
             for rnum in sorted(MAPEO_SOLICITANTES):
                 rl = df_lunes[df_lunes["row"] == rnum].iloc[0]
@@ -940,9 +1124,13 @@ def main():
                     detalles.append(f"{rl['Vehículo']} - ${tu:,.2f}")
             folio = f"SEMANA-{f_prog_j.strftime('%Y%m%d')}"
             payload = {
-                "folio": folio, "fecha_elaboro": hoy.strftime("%d/%m/%Y"), "fecha_prog": f_prog_j.strftime("%d/%m/%Y"),
-                "fecha_registro": ahora.strftime("%d/%m/%Y %I:%M %p"), "total_solicitado": float(tot_sol),
-                "total_ejercido": float(tot_real), "ahorro": float(tot_sol - tot_real),
+                "folio": folio,
+                "fecha_elaboro": hoy.strftime("%d/%m/%Y"),
+                "fecha_prog": f_prog_j.strftime("%d/%m/%Y"),
+                "fecha_registro": ahora.strftime("%d/%m/%Y %I:%M %p"),
+                "total_solicitado": float(tot_sol),
+                "total_ejercido": float(tot_real),
+                "ahorro": float(tot_sol - tot_real),
                 "detalle_unidades": "; ".join(detalles) or "Sin cargas",
             }
             if enviar_datos_hoja(df_jueves, "jueves", "real", hoy, f_prog_j, historico_obj=payload):
@@ -952,14 +1140,17 @@ def main():
                 st.error("Error al archivar.")
 
     with tab_mantenimiento:
-        st.markdown("##### 🛠️ Cierre de Viernes")
+        st.markdown("##### 🛠️ Cierre de Viernes / Vaciar Todo")
         with st.container(border=True):
-            st.warning("⚠️ Esta acción limpia **lunes**, **jueves**, comodín, transferencias y bitácora. Hazlo solo el viernes después de archivar.")
+            st.warning("⚠️ Esta acción es la ÚNICA que borra las cargas de Lunes y Jueves en Google Sheets y las reinicia a $0.00.")
             conf1 = st.checkbox("Confirmo que ya archivé el balance de la semana", key="conf_clean_1")
-            conf2 = st.checkbox("Confirmo REESTABLECER TODO a $0.00", key="conf_clean_2")
-            if st.button("🗑️ Reestablecer Todo", use_container_width=True, disabled=not (conf1 and conf2), key="btn_clean"):
-                df_l = df_lunes.copy(); df_l[["Operador", "Importe", "Real"]] = ["", 0.0, 0.0]
-                df_j = df_jueves.copy(); df_j[["Operador", "Importe", "Real"]] = ["", 0.0, 0.0]
+            conf2 = st.checkbox("Confirmo VACIAR TODO a $0.00", key="conf_clean_2")
+            if st.button("🗑️ Reestablecer Todo", use_container_width=True,
+                         disabled=not (conf1 and conf2), key="btn_clean"):
+                df_l = df_lunes.copy()
+                df_l[["Operador", "Importe", "Real"]] = ["", 0.0, 0.0]
+                df_j = df_jueves.copy()
+                df_j[["Operador", "Importe", "Real"]] = ["", 0.0, 0.0]
                 ok = True
                 for df_, h in ((df_l, "lunes"), (df_j, "jueves")):
                     ok &= enviar_datos_hoja(df_, h, "solicitado", hoy, hoy)
@@ -969,13 +1160,18 @@ def main():
                     cfg["transferencias_libres"] = []
                     cfg["historial_movimientos"] = []
                     guardar_config(cfg)
-                    st.session_state.pop("df_lunes", None)
-                    st.session_state.pop("df_jueves", None)
-                    st.session_state.reset_counter = st.session_state.get("reset_counter", 0) + 1
-                    flash("Sistema reiniciado para la próxima semana", "✅")
+
+                    for dia in ("lunes", "jueves"):
+                        for r in MAPEO_SOLICITANTES:
+                            st.session_state[f"op_{dia}_{r}"] = ""
+                            st.session_state[f"imp_{dia}_{r}"] = 0.0
+                            st.session_state.pop(f"ext_{dia}_{r}", None)
+
+                    inicializar_desde_servidor()
+                    flash("Todo reiniciado a $0.00 en Google Sheets", "✅")
                     st.rerun()
                 else:
-                    st.error("❌ Algunos guardados fallaron. Revisa logs antes de reintentar.")
+                    st.error("❌ Algunos guardados fallaron. Revisa los logs o la URL /exec.")
 
 if __name__ == "__main__":
     main()
