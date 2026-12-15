@@ -151,7 +151,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ==========================================================
-# CONFIGURACIÓN (URL CONFIRMADA)
+# CONFIGURACIÓN
 # ==========================================================
 PRESUPUESTO_GLOBAL = 4300.00
 BOLSA_COMODIN_TOTAL = 350.00
@@ -170,12 +170,11 @@ PRESUPUESTO_BASE_POR_SOLICITANTE = {
     "RENAN/HELDER": 1000.00,
 }
 
-# Conductores por fila (según tus indicaciones)
 OPERADORES_POR_ROW = {
-    12: ["JESUS COB", "FRANCISCO ALONZO"],  # 85GWU7
-    13: ["EDUARDO PEREZ"],                  # 86GWU7
-    14: ["WILLIAN PEREZ", "FRANCISCO ALONZO", "ANGEL GONZALEZ"],  # 86GWU8
-    15: ["JESUS COB", "FRANCISCO ALONZO"],  # 87GWU8
+    12: ["JESUS COB", "FRANCISCO ALONZO"],
+    13: ["EDUARDO PEREZ"],
+    14: ["WILLIAN PEREZ", "FRANCISCO ALONZO", "ANGEL GONZALEZ"],
+    15: ["JESUS COB", "FRANCISCO ALONZO"],
     16: ["AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
     17: ["AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
     18: ["AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE", "LUIS CAHUICH", "FRANCISCO CONTRERAS"],
@@ -188,7 +187,7 @@ OPERADORES_POR_ROW = {
         "AXEL SARAVIA", "NOEL CHAN", "ROMAN DZUL", "ROGER DUARTE",
         "LUIS CAHUICH", "FRANCISCO CONTRERAS",
         "ANGEL GONZALEZ", "SUSUKI HERNANDEZ", "JUAN POTENCIANO"
-    ],  # JETTA
+    ],
     24: ["FARID PAVON", "WALDEMAR SAGUNDO", "JORGE MELIK", "OMAR OROPEZA"],
 }
 
@@ -354,23 +353,6 @@ def show_flash():
         msg, icon = st.session_state.pop("_flash")
         st.toast(msg, icon=icon)
 
-def sincronizar_widgets_dia(dia: str, df_dia: pd.DataFrame):
-    for _, row in df_dia.iterrows():
-        r = int(row["row"])
-        st.session_state[f"op_{dia}_{r}"] = limpiar_texto_operador(row["Operador"])
-        st.session_state[f"imp_{dia}_{r}"] = float(row["Importe"])
-        if st.session_state.get(f"op_{dia}_{r}") != "➕ OTRO (ESCRIBIR NOMBRE)":
-            st.session_state.pop(f"ext_{dia}_{r}", None)
-
-def get_live_dataframe(df_guardado: pd.DataFrame, dia: str) -> pd.DataFrame:
-    df_live = df_guardado.copy()
-    for idx, row in df_live.iterrows():
-        r = int(row["row"])
-        widget_key = f"imp_{dia}_{r}"
-        if widget_key in st.session_state:
-            df_live.loc[idx, "Importe"] = float(st.session_state[widget_key])
-    return df_live
-
 # ==========================================================
 # CONEXIÓN CON GOOGLE SHEETS
 # ==========================================================
@@ -425,8 +407,9 @@ def inicializar_desde_servidor():
     df_l, df_j = res
     st.session_state.df_lunes = df_l.copy()
     st.session_state.df_jueves = df_j.copy()
-    sincronizar_widgets_dia("lunes", df_l)
-    sincronizar_widgets_dia("jueves", df_j)
+    # Aseguramos nonces iniciales
+    st.session_state.setdefault("nonce_lunes", 0)
+    st.session_state.setdefault("nonce_jueves", 0)
 
 def obtener_datos_dos_hojas(forzar: bool = False):
     if forzar or "df_lunes" not in st.session_state or "df_jueves" not in st.session_state:
@@ -673,13 +656,15 @@ def login_flow():
                     st.error("Contraseña incorrecta.")
 
 # ==========================================================
-# RENDER CARGA LUNES / JUEVES (INDEPENDIENTES)
+# RENDER CARGA LUNES / JUEVES (CON NONCE POR DÍA)
 # ==========================================================
 def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
                      presupuestos: dict, f_elab: date, f_prog: date) -> pd.DataFrame:
     titulo = f"##### 🚗 Solicitud Oficial de Carga del {dia.upper()} (Carga: {MAPA_DIA_CARGA.get(dia.capitalize(), dia.upper())})"
     st.markdown(titulo)
     st.caption("Selecciona operador y captura importe. Lo guardado permanece hasta que tú lo vacíes en Cierre.")
+
+    nonce = st.session_state.get(f"nonce_{dia}", 0)
 
     # Totales en vivo del área (día actual + otro día)
     live_totals = {}
@@ -692,7 +677,7 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
         r = int(row["row"])
         sol = row["Solicitante"]
         saved_val = float(row["Importe"])
-        widget_key = f"imp_{dia}_{r}"
+        widget_key = f"imp_{dia}_{r}_{nonce}"
         live_val = float(st.session_state.get(widget_key, saved_val))
         live_totals[sol] = live_totals[sol] - saved_val + live_val
 
@@ -701,7 +686,7 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
         r = int(row["row"])
         sol = row["Solicitante"]
         ops = [""] + OPERADORES_POR_ROW.get(r, [])
-        cur = limpiar_texto_operador(st.session_state.get(f"op_{dia}_{r}", row["Operador"]))
+        cur = limpiar_texto_operador(row["Operador"])
         if cur and cur not in ops:
             ops.append(cur)
         ops.append("➕ OTRO (ESCRIBIR NOMBRE)")
@@ -715,11 +700,11 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
 
             sel = c_o.selectbox(
                 f"Op {dia} {r}", ops, index=idx,
-                key=f"op_{dia}_{r}", label_visibility="collapsed"
+                key=f"op_{dia}_{r}_{nonce}", label_visibility="collapsed"
             )
             if sel == "➕ OTRO (ESCRIBIR NOMBRE)":
                 ext = c_o.text_input(
-                    f"Nombre {dia} {r}", key=f"ext_{dia}_{r}",
+                    f"Nombre {dia} {r}", key=f"ext_{dia}_{r}_{nonce}",
                     placeholder="NOMBRE COMPLETO"
                 )
                 op_final = ext.strip().upper()
@@ -729,7 +714,7 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
             imp = c_i.number_input(
                 f"Imp {dia} {r}", value=float(row["Importe"]),
                 step=50.0, min_value=0.0, format="%.2f",
-                key=f"imp_{dia}_{r}", label_visibility="collapsed",
+                key=f"imp_{dia}_{r}_{nonce}", label_visibility="collapsed",
             )
 
             presupuesto_area = presupuestos.get(sol, 1.0)
@@ -759,11 +744,13 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
         st.warning(aviso)
 
     if st.button(f"💾 Guardar {dia.upper()} en Google Sheets", type="primary",
-                 use_container_width=True, key=f"save_{dia}"):
+                 use_container_width=True, key=f"save_{dia}_{nonce}"):
         with st.spinner("Guardando en Google Sheets…"):
             if enviar_datos_hoja(df_edit, hoja=dia, tipo="solicitado",
                                  f_elab=f_elab, f_prog=f_prog):
-                sincronizar_widgets_dia(dia, df_edit)
+                # Incrementar SOLO el nonce de este día para forzar
+                # la creación de widgets nuevos con valores actualizados.
+                st.session_state[f"nonce_{dia}"] = nonce + 1
                 flash(f"✅ {dia.capitalize()} guardado en Google Sheets")
                 st.rerun()
             else:
@@ -774,16 +761,15 @@ def render_carga_dia(dia: str, df_dia: pd.DataFrame, df_otro: pd.DataFrame,
             f"Fila {r} - {i['solicita']} ({i['vehiculo']} {i['placa']})"
             for r, i in sorted(MAPEO_SOLICITANTES.items())
         ]
-        sel_del = st.selectbox(f"Vehículo a eliminar ({dia}):", opciones, key=f"del_sel_{dia}")
-        confirmar = st.checkbox("⚠️ Confirmo eliminar esta carga", key=f"del_conf_{dia}")
-        if st.button(f"❌ Eliminar carga {dia.upper()}", key=f"del_btn_{dia}",
+        sel_del = st.selectbox(f"Vehículo a eliminar ({dia}):", opciones, key=f"del_sel_{dia}_{nonce}")
+        confirmar = st.checkbox("⚠️ Confirmo eliminar esta carga", key=f"del_conf_{dia}_{nonce}")
+        if st.button(f"❌ Eliminar carga {dia.upper()}", key=f"del_btn_{dia}_{nonce}",
                      use_container_width=True, disabled=not confirmar):
             r_target = int(sel_del.split(" - ")[0].replace("Fila ", ""))
             df_edit.loc[df_edit["row"] == r_target, ["Operador", "Importe"]] = ["", 0.0]
             if enviar_datos_hoja(df_edit, hoja=dia, tipo="solicitado",
                                  f_elab=f_elab, f_prog=f_prog):
-                st.session_state[f"op_{dia}_{r_target}"] = ""
-                st.session_state[f"imp_{dia}_{r_target}"] = 0.0
+                st.session_state[f"nonce_{dia}"] = nonce + 1
                 flash(f"Carga Fila {r_target} eliminada", "✅")
                 st.rerun()
             else:
@@ -881,9 +867,6 @@ def main():
                     flash("Contraseña actualizada y sincronizada", "✅")
                     st.rerun()
 
-    df_lunes_live = get_live_dataframe(df_lunes, "lunes")
-    df_jueves_live = get_live_dataframe(df_jueves, "jueves")
-
     st.markdown("<br>", unsafe_allow_html=True)
     tab_saldos, tab_lunes, tab_jueves, tab_auditoria, tab_mantenimiento = st.tabs([
         "📊 Presupuestos", "📄 LUNES", "📄 JUEVES", "✅ Auditoría", "🛠️ Cierre",
@@ -891,7 +874,7 @@ def main():
 
     with tab_saldos:
         st.markdown("##### 💵 Balance Semanal")
-        tl, tj = df_lunes_live["Importe"].sum(), df_jueves_live["Importe"].sum()
+        tl, tj = df_lunes["Importe"].sum(), df_jueves["Importe"].sum()
         tot = tl + tj
         saldo = PRESUPUESTO_GLOBAL - tot
 
@@ -907,8 +890,8 @@ def main():
 
         filas, saldos_por_area, excedentes = [], {}, 0.0
         for sol, pe in presupuestos.items():
-            sl = df_lunes_live[df_lunes_live["Solicitante"] == sol]["Importe"].sum()
-            sj = df_jueves_live[df_jueves_live["Solicitante"] == sol]["Importe"].sum()
+            sl = df_lunes[df_lunes["Solicitante"] == sol]["Importe"].sum()
+            sj = df_jueves[df_jueves["Solicitante"] == sol]["Importe"].sum()
             st_tot = sl + sj
             disp = pe - st_tot
             saldos_por_area[sol] = disp
@@ -1051,13 +1034,13 @@ def main():
     with tab_lunes:
         f_elab_l = st.date_input("Elaboración", value=hoy, key="felab_l")
         f_prog_l = st.date_input("Programación", value=default_prog_fecha("lunes", hoy), key="fprog_l")
-        render_carga_dia("lunes", df_lunes_live, df_jueves_live, presupuestos, f_elab_l, f_prog_l)
+        render_carga_dia("lunes", df_lunes, df_jueves, presupuestos, f_elab_l, f_prog_l)
 
     with tab_jueves:
         st.info(f"💡 Lunes solicitó **${tl:,.2f}**. Saldo libre global: **${max(0.0, PRESUPUESTO_GLOBAL - tl):,.2f}**.")
         f_elab_j = st.date_input("Elaboración", value=hoy, key="felab_j")
         f_prog_j = st.date_input("Programación", value=default_prog_fecha("jueves", hoy), key="fprog_j")
-        render_carga_dia("jueves", df_jueves_live, df_lunes_live, presupuestos, f_elab_j, f_prog_j)
+        render_carga_dia("jueves", df_jueves, df_lunes, presupuestos, f_elab_j, f_prog_j)
 
     with tab_auditoria:
         st.markdown("##### 🔍 Auditoría Real")
@@ -1161,11 +1144,8 @@ def main():
                     cfg["historial_movimientos"] = []
                     guardar_config(cfg)
 
-                    for dia in ("lunes", "jueves"):
-                        for r in MAPEO_SOLICITANTES:
-                            st.session_state[f"op_{dia}_{r}"] = ""
-                            st.session_state[f"imp_{dia}_{r}"] = 0.0
-                            st.session_state.pop(f"ext_{dia}_{r}", None)
+                    st.session_state["nonce_lunes"] = st.session_state.get("nonce_lunes", 0) + 1
+                    st.session_state["nonce_jueves"] = st.session_state.get("nonce_jueves", 0) + 1
 
                     inicializar_desde_servidor()
                     flash("Todo reiniciado a $0.00 en Google Sheets", "✅")
